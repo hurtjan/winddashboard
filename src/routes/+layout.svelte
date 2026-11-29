@@ -1,6 +1,7 @@
 <script lang="ts">
 	import './layout.css';
 	import SeoHead from '$lib/components/SeoHead.svelte';
+	import DonationBanner from '$lib/components/DonationBanner.svelte';
 	import { page } from '$app/stores';
 	import { dev } from '$app/environment';
 	import { RYBBIT_SITE_ID } from '$lib/analytics';
@@ -30,3 +31,5 @@
 <div class="min-h-screen w-full" style="background: var(--off-white);">
 	{@render children()}
 </div>
+
+<DonationBanner />
