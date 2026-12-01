@@ -100,3 +100,45 @@
 .story-active .maplibregl-ctrl-attrib a {
   pointer-events: auto;
 }
+
+/*
+  Karte im Vollbild (Knopf unter den Zoomknöpfen, Map.svelte). Mit
+  Fullscreen-API setzt der Browser Größe und Lage selbst; ohne (iPhone-Safari)
+  liegt die Kartenfläche fixiert über der Seite. Die Höhe kommt sonst inline
+  aus dem Layout (60vh), daher `!important`.
+*/
+.map-fullscreen {
+  position: fixed !important;
+  inset: 0;
+  z-index: 1000;
+  width: 100vw;
+  height: 100dvh !important;
+}
+
+/* Vollbild- und Export-Knöpfe: während der Story ausgeblendet. */
+.story-active .map-tools-ctrl {
+  display: none;
+}
+/* Doppelte Klasse: maplibre-gl.css wird erst zur Laufzeit nachgeladen und
+   setzt `.maplibregl-ctrl-group button { display: block }` — gleiche
+   Spezifität, späterer Platz, die Icons klebten links oben. */
+.maplibregl-ctrl-group.map-tools-ctrl button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #333;
+}
+.maplibregl-ctrl-group.map-tools-ctrl button svg {
+  display: block;
+  flex: none;
+}
+.maplibregl-ctrl-group.map-tools-ctrl button:disabled {
+  cursor: progress;
+  opacity: 0.7;
+}
+.map-tools-spin {
+  animation: map-tools-spin 0.8s linear infinite;
+}
+@keyframes map-tools-spin {
+  to { transform: rotate(360deg); }
+}

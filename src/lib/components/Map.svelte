@@ -19,7 +19,9 @@
 		emptyBands,
 		mapZoom,
 		centerBundesland,
+		mapFullscreen,
 	} from "$lib/stores/windStore";
+	import { exportMapImage } from "$lib/mapExport";
 	import type { VizMode, VectorLayerKey } from "$lib/stores/windStore";
 	import { BAND_DEFS, bandLayerId, bandSourceLayer, EXCLUSION_BANDS_SOURCE, EXCLUSION_BANDS_TILES } from "$lib/config/bands";
 	import type { BandGroup, BandDef } from "$lib/config/bands";
@@ -261,6 +263,119 @@
 			new maplibregl.NavigationControl({ showCompass: false }),
 			"top-right",
 		);
+
+		// ── Vollbild und Bild-Export, direkt unter den Zoomknöpfen ─────────────
+		// Vollbild gilt für die ganze Kartenfläche des Layouts (data-map-shell),
+		// nicht nur für die Leinwand — sonst fehlten Legende und Bedienfeld.
+		// Wo das Fullscreen-API fehlt (iPhone-Safari), legt das Layout die Fläche
+		// stattdessen fixiert über die Seite (mapFullscreen-Store).
+		const shell = (mapContainer.closest("[data-map-shell]") as HTMLElement | null) ?? mapContainer.parentElement!;
+		const ICON_EXPAND =
+			'<svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7.5V3h4.5M17 7.5V3h-4.5M3 12.5V17h4.5M17 12.5V17h-4.5"/></svg>';
+		const ICON_COLLAPSE =
+			'<svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.5 3v4.5H3M12.5 3v4.5H17M7.5 17v-4.5H3M12.5 17v-4.5H17"/></svg>';
+		const ICON_DOWNLOAD =
+			'<svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3v9.5M6 8.5l4 4 4-4M3.5 14.5V17h13v-2.5"/></svg>';
+		const ICON_SPINNER =
+			'<svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true" class="map-tools-spin"><path d="M10 3a7 7 0 1 0 7 7"/></svg>';
+
+		let fsButton: HTMLButtonElement | null = null;
+		let exportButton: HTMLButtonElement | null = null;
+		const toolsEl = document.createElement("div");
+		const syncFsButton = (on: boolean) => {
+			if (!fsButton) return;
+			fsButton.innerHTML = on ? ICON_COLLAPSE : ICON_EXPAND;
+			const label = on ? "Vollbild beenden" : "Karte im Vollbild";
+			fsButton.title = label;
+			fsButton.setAttribute("aria-label", label);
+			fsButton.setAttribute("aria-pressed", String(on));
+		};
+		const toggleFullscreen = () => {
+			if (get(mapFullscreen)) {
+				if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+				mapFullscreen.set(false);
+				return;
+			}
+			if (document.fullscreenEnabled && shell.requestFullscreen) {
+				shell.requestFullscreen().catch(() => mapFullscreen.set(true));
+			}
+			mapFullscreen.set(true);
+		};
+		const onFullscreenChange = () => {
+			// Verlassen per Esc oder Browser-Geste
+			if (!document.fullscreenElement && get(mapFullscreen)) mapFullscreen.set(false);
+		};
+		const onKeydown = (e: KeyboardEvent) => {
+			// Ersatz-Vollbild (ohne API) per Esc schließen
+			if (e.key === "Escape" && get(mapFullscreen) && !document.fullscreenElement) mapFullscreen.set(false);
+		};
+		document.addEventListener("fullscreenchange", onFullscreenChange);
+		document.addEventListener("keydown", onKeydown);
+		const unsubFullscreen = mapFullscreen.subscribe((on) => {
+			syncFsButton(on);
+			// Die Fläche wechselt die Größe; MapLibre bemerkt das selbst, aber
+			// erst nach dem nächsten Frame — so springt nichts sichtbar.
+			requestAnimationFrame(() => map.resize());
+		});
+
+		/** Quellen aus der Attributionszeile, als reiner Text fürs Bild. */
+		const exportCredits = (): string[] => {
+			// Das Zitat steht ohne Trenner vor den übrigen Einträgen (siehe
+			// _updateAttributions oben), daher per DOM herauslösen.
+			const tmp = document.createElement("div");
+			tmp.innerHTML = attributionInternals._innerContainer?.innerHTML ?? "";
+			const clean = (s: string | null | undefined) => (s ?? "").replace(/\s+/g, " ").trim();
+			const citationEl = tmp.querySelector(".dataset-citation");
+			const citation = clean(citationEl?.textContent);
+			citationEl?.remove();
+			const rest = clean(tmp.textContent).split(" | ").map(clean).filter(Boolean);
+			const lines: string[] = [];
+			if (citation) lines.push(`${citation}, ${DATASET_DOI.replace(/^https:\/\//, "")}`);
+			if (rest.length) lines.push(rest.join(" · "));
+			return lines;
+		};
+		const runExport = async () => {
+			if (!exportButton || exportButton.disabled) return;
+			exportButton.disabled = true;
+			exportButton.innerHTML = ICON_SPINNER;
+			try {
+				const region = get(selectedRegion);
+				const slug = region?.slug ?? "oesterreich";
+				const date = new Date().toISOString().slice(0, 10);
+				await exportMapImage(map, {
+					brand: region ? `winddashboard.at · ${region.name}` : "winddashboard.at",
+					credits: exportCredits(),
+					filename: `winddashboard-${slug}-${date}.png`,
+				});
+			} catch (err) {
+				console.error("Kartenexport fehlgeschlagen", err);
+				alert("Das Bild konnte leider nicht erzeugt werden.");
+			} finally {
+				exportButton.disabled = false;
+				exportButton.innerHTML = ICON_DOWNLOAD;
+			}
+		};
+		const toolsControl = {
+			onAdd() {
+				toolsEl.className = "maplibregl-ctrl maplibregl-ctrl-group map-tools-ctrl";
+				fsButton = document.createElement("button");
+				fsButton.type = "button";
+				fsButton.addEventListener("click", toggleFullscreen);
+				syncFsButton(get(mapFullscreen));
+				exportButton = document.createElement("button");
+				exportButton.type = "button";
+				exportButton.title = "Kartenausschnitt als Bild speichern";
+				exportButton.setAttribute("aria-label", "Kartenausschnitt als Bild speichern");
+				exportButton.innerHTML = ICON_DOWNLOAD;
+				exportButton.addEventListener("click", runExport);
+				toolsEl.append(fsButton, exportButton);
+				return toolsEl;
+			},
+			onRemove() {
+				toolsEl.remove();
+			},
+		};
+		map.addControl(toolsControl, "top-right");
 		// Am Desktop oben rechts unter den Zoomknöpfen: unten verdeckten Story-
 		// Karten und Gemeindesuche die Quellen. Auf dem Handy liegt die Story-
 		// Karte oben über der ganzen Breite, dort bleibt sie unten rechts
@@ -1377,6 +1492,11 @@
 			unsubVariant();
 			unsubVectors();
 			narrow.removeEventListener("change", placeAttribution);
+			unsubFullscreen();
+			document.removeEventListener("fullscreenchange", onFullscreenChange);
+			document.removeEventListener("keydown", onKeydown);
+			if (document.fullscreenElement === shell) document.exitFullscreen().catch(() => {});
+			mapFullscreen.set(false);
 			// Reset per-map state so the next map instance starts clean
 			activatedSlugs.clear();
 			expertMode.set(false);

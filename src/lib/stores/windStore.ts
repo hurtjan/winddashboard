@@ -75,3 +75,7 @@ export const zoneStats         = writable<ZoneStatsTotals | null>(null);
 // Drives map-level contextual notices, e.g. the NÖ Mindestabstand hint.
 export const mapZoom          = writable<number>(6.8);
 export const centerBundesland = writable<string | null>(null);
+// Karte im Vollbild (echtes Fullscreen-API oder, wo es fehlt — iPhone —, als
+// fixierte Ebene über der Seite). Map.svelte schaltet, das Layout blendet
+// dann die Suchleiste aus.
+export const mapFullscreen    = writable<boolean>(false);
