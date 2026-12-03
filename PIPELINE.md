@@ -38,6 +38,88 @@ Danach in Schritt 6 die App-Konstanten aktualisieren.
 
 ---
 
+## Lieferung varianten-55 (3.12.2026) — Siedlungsabstand an Landesgrenzen, Variante 800 m
+
+Paket `dashboard-data-jan` (Zip vom 3.12.2026): `abschichtung.tif` (76 MB, sha256
+`7def042e84adefaaf654f49a7e61ee0ba4b432a6adf7e311d24c4422bac928d3`),
+`abschichtung.bands.json`, `LAYER.md`, `LAYER-MANIFEST.md`. **Schema 3.1.0**,
+Bandschema `varianten-55-dez-2026`, **55 Bänder**, Raster, CRS und Transform
+unverändert. Die Vorlieferung liegt als `scripts/raster/abschichtung.tif.bak-varianten-50`
+(Manifest `abschichtung.bands.varianten-50.json`).
+
+Keine Indexverschiebung: Bänder 1–50 heißen gleich, neu sind 51–55, die Variante
+`800m` (Siedlungsabstand, Ausschluss Mensch, Ausschluss gesamt, verfügbar roh,
+Eignungsflächen).
+
+Geprüft Band für Band gegen varianten-50 (Pixel für Pixel):
+
+| | |
+|---|---|
+| `settlement_buffer` | −7.020 ha, reiner Abgang: **die 1.200 m in NÖ und Bgld gelten nur noch innerhalb des eigenen Landes**, über die Landesgrenze hinaus 1.000 m |
+| `exclusion_human` / `all_exclusions` | −1.411 / −707 ha (der Rest lag schon unter anderen Ausschlüssen) |
+| **`available_cleaned_min_10ha`** | **355.967 → 356.635 ha (+668)** |
+| Varianten `1km`, `1d2km` | identisch (gleicher Abstand an jeder Grenze) |
+| alle übrigen 44 Bänder | identisch |
+
+Ergebnis Vektor (Default): **4.032 → 4.036 Flächen, 355.105 → 355.772 ha.**
+NÖ +125, Bgld +206, Stmk +229, OÖ +66, Wien +42 ha; Kärnten, Salzburg, Tirol,
+Vorarlberg unverändert. Fünf Flächen ganz neu (Wien-Penzing, Berg, Edelstal,
+Mariazell, Rohr bei Hartberg), zwei steirische zusammengewachsen. 35 Gemeinden
+gewinnen, keine verliert (größter Zuwachs Parndorf +92 ha). Variante `800m`:
+4.842 Flächen, 504.115 ha.
+
+Neu nach der Pipeline: Story-Konstanten (`SCHUTZ_HA` 902.750, `SIEDLUNG_HA`
+4.593.746, `SONSTIGE_HA` 2.427.464, `WIND_HA` 41.469, `POTENTIAL_HA` 355.806,
+`POTENTIAL_VECTOR_HA` 355.772, `BUNDESLAENDER`, `BUNDESLAND_HA`), Inspector-Fallback,
+Methodik-Regeltext, Legende, `VARIANT_TEXT` für `800m` in `MapControlPanel.svelte`,
+`VARIANT_SUFFIXES` in `build_zone_tiles.py`. Öffentliche Seite `/changelog`.
+
+**Kacheln mit neuer ID `_v4`** (gleiches Vorgehen wie bei varianten-50):
+
+| lokal | auf dem Tileserver |
+|---|---|
+| `windkraft_exclusion_bands.mbtiles` | `windkraft_exclusion_bands_v4.mbtiles` |
+| `windkraft_possible_zones.mbtiles` | `windkraft_possible_zones_v4.mbtiles` |
+| `windkraft_possible_zones_1km.mbtiles` | `windkraft_possible_zones_v4_1km.mbtiles` |
+| `windkraft_possible_zones_1d2km.mbtiles` | `windkraft_possible_zones_v4_1d2km.mbtiles` |
+| `windkraft_possible_zones_800m.mbtiles` | `windkraft_possible_zones_v4_800m.mbtiles` |
+
+**Hochgeladen am 3.12.2026.** So läuft das Hochladen tatsächlich (bisher nur
+als `user@tileserver:/data/`-Platzhalter dokumentiert):
+
+- Server `root@data.klimadashboard.org` (= `tiles.klimadashboard.org`),
+  Verzeichnis `/var/www/tiles`. Dort liegen MBTiles und `config.json`.
+- **Zwei** TileServer-GL-Instanzen unter pm2, `tileserver` (Port 8080) und
+  `tileserver-2` (8081), siehe `ecosystem.config.js`. Apache verteilt per
+  `mod_proxy_balancer`. **Beide neu starten** — sonst liefert jede zweite Anfrage
+  für neue IDs 404.
+- Apache cacht `/data/` auf Platte (`mod_cache_disk`, `s-maxage=86400`), **auch 404**.
+  Wer neue IDs abruft, bevor beide Instanzen laufen, friert die 404 für einen Tag
+  ein. Eine Anfrage mit `Cache-Control: no-cache` aktualisiert den Eintrag.
+  `tiles.winddashboard.at` hängt zusätzlich hinter Cloudflare und cacht genauso.
+
+```bash
+S=root@data.klimadashboard.org; T=/var/www/tiles
+# 1. Hochladen unter neuer ID, erst als .part, dann umbenennen
+scp scripts/raster/windkraft_possible_zones.mbtiles $S:$T/windkraft_possible_zones_v4.mbtiles.part
+#    … je Datei, danach: ssh $S "cd $T && for f in *.part; do mv \$f \${f%.part}; done"
+# 2. config.json sichern und mit node (JSON.parse/stringify) um die IDs ergänzen,
+#    nie per sed/sqlite-Einzeiler; alte IDs drinlassen, bis die Seite deployt ist
+# 3. ssh $S 'pm2 restart tileserver && pm2 restart tileserver-2 && pm2 save'
+# 4. Erst jetzt öffentlich prüfen, z. B.
+curl -sI https://tiles.klimadashboard.org/data/windkraft_possible_zones_v4/11/1120/711.pbf
+```
+
+Backup der Konfiguration: `config.json.bak-20261203`. Die `_v3`-Dateien bleiben,
+bis die Seite mit `_v4` deployt ist; danach können sie samt Config-Eintrag weg.
+
+**Vor dem Hochladen prüfen:** `npm run dev` liefert Kachelsätze mit
+Versionsteil aus den lokalen Dateien unter `scripts/raster/`, solange es sie dort
+gibt (`src/lib/server/localTiles.ts`; nur im Entwicklungsserver). So lässt sich
+eine Lieferung im Browser ansehen, bevor sie auf dem Tileserver liegt.
+
+---
+
 ## Lieferung varianten-50 (19.11.2026) — Burgenland 1,2 km, Siedlungsabstands-Varianten
 
 Paket `dashboard-data-jan`: `abschichtung.tif` (117 MB, sha256

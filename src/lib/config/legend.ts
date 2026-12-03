@@ -19,7 +19,7 @@ export interface LegendCode {
 export const LEGEND_CODES: LegendCode[] = [
 	{ code: 0,  name: 'Außerhalb',             group: 'none',      color: '#ffffff00', description: 'Außerhalb Österreichs' },
 	{ code: 1,  name: 'Schutzgebiet',           group: 'exclusion', color: '#4ade8096', description: 'Amtliches Schutzgebiet nach Naturschutzrecht: Nationalpark, Naturschutzgebiet, Natura 2000, Ramsar, geschützter Landschaftsteil, Naturdenkmal, Biotop oder Ruhegebiet. Ohne Landschaftsschutzgebiete' },
-	{ code: 2,  name: 'Siedlungsabstand',       group: 'exclusion', color: '#f9731696', description: 'Mindestabstand zu Wohngebäuden und Siedlungen (Niederösterreich 1.200 m, übrige Bundesländer 1.000 m)' },
+	{ code: 2,  name: 'Siedlungsabstand',       group: 'exclusion', color: '#f9731696', description: 'Mindestabstand zu Wohngebäuden und Siedlungen (Niederösterreich und Burgenland 1.200 m innerhalb des eigenen Landes, sonst 1.000 m)' },
 	{ code: 3,  name: 'Haus im Grünen',         group: 'exclusion', color: '#fb923c8c', description: 'Mindestabstand (750 m) zu Einzelgebäuden außerhalb von Siedlungen' },
 	{ code: 4,  name: 'Sperrzone',               group: 'exclusion', color: '#ef444496', description: 'Sperrzone rund um Flughäfen, Flugplätze und militärische Sperrbereiche' },
 	{ code: 5,  name: 'Verkehrsweg (150 m)',    group: 'exclusion', color: '#facc158c', description: 'Pufferzone von 150 m entlang Straßen, Autobahnen und Personenseilbahnen' },

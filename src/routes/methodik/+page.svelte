@@ -44,7 +44,7 @@
 			rows: [
 				{
 					kriterium: "Siedlungen",
-					regel: "1.000 m Abstand, in Niederösterreich und im Burgenland 1.200 m",
+					regel: "1.000 m Abstand, in Niederösterreich und im Burgenland 1.200 m (über die Landesgrenze hinaus 1.000 m)",
 					datenText: "Flächenwidmung der Länder:",
 					daten: WIDMUNG,
 				},
@@ -188,7 +188,7 @@
 			Diese Seite erklärt, welche Daten wir verwenden, wie wir die Potenzialflächen berechnen und
 			was die Karte zeigt.
 		</p>
-		<p class="text-sm text-slate-600 mt-3">Letztes Update: November 2026</p>
+		<p class="text-sm text-slate-600 mt-3">Letztes Update: Dezember 2026 · <a href="/changelog" class="underline underline-offset-2 hover:text-slate-900">Was sich geändert hat</a></p>
 	</div>
 
 	<!--

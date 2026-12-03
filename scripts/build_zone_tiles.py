@@ -31,7 +31,7 @@ LAYER = "possible_zones"
 # Default plus Siedlungsabstands-Varianten (Schema 3.0): je Variante eine eigene
 # MBTiles-Datei mit demselben Layernamen. Die Karte tauscht bei Variantenwahl
 # nur die Kachel-URL der Quelle — Layer, Stil und Hover bleiben gleich.
-VARIANT_SUFFIXES = ["", "_1km", "_1d2km"]
+VARIANT_SUFFIXES = ["", "_1km", "_1d2km", "_800m"]
 
 TIPPECANOE_OPTS = [
     "--force",

@@ -1,10 +1,10 @@
 {
-  "schema_version": "3.0.0",
-  "generated_at": "2026-11-18T14:22:53Z",
+  "schema_version": "3.1.0",
+  "generated_at": "2026-12-03T11:02:52Z",
   "pipeline": "widmung_v2",
-  "band_schema": "varianten-50-nov-2026",
+  "band_schema": "varianten-55-dez-2026",
   "raster_file": "abschichtung.tif",
-  "band_count": 50,
+  "band_count": 55,
   "raster": {
     "crs": "EPSG:31287",
     "width": 24001,
@@ -274,6 +274,23 @@
         "Vorarlberg": 1200.0,
         "Wien": 1200.0
       }
+    },
+    {
+      "key": "800m",
+      "label_de": "800 m überall",
+      "description_de": "800 m in ganz Österreich.",
+      "default": false,
+      "puffer_m_by_bl": {
+        "Burgenland": 800.0,
+        "Niederösterreich": 800.0,
+        "Oberösterreich": 800.0,
+        "Steiermark": 800.0,
+        "Kärnten": 800.0,
+        "Salzburg": 800.0,
+        "Tirol": 800.0,
+        "Vorarlberg": 800.0,
+        "Wien": 800.0
+      }
     }
   ],
   "bands": [
@@ -319,7 +336,7 @@
       "index": 2,
       "name": "settlement_buffer",
       "label_de": "Siedlungsabstand",
-      "description_de": "Abstand von 1.000 m um amtliches Wohn-, Misch-, Kern- und Dorfgebiet aller neun Bundesländer; in Niederösterreich und im Burgenland 1.200 m.",
+      "description_de": "Abstand von 1.000 m um amtliches Wohn-, Misch-, Kern- und Dorfgebiet aller neun Bundesländer; um Siedlungen in Niederösterreich und im Burgenland 1.200 m, jeweils nur innerhalb des eigenen Landes, über die Landesgrenze hinaus 1.000 m.",
       "category": "Mensch",
       "value_type": "binary",
       "clipped_to_austria": false,
@@ -333,7 +350,7 @@
       "default_visible": false,
       "rolle": "bedingung",
       "puffer_m": null,
-      "puffer_hinweis": "Bundeslandabhängig (SETTLEMENT_BUFFER_BY_BL): 1.200 m in Niederösterreich und im Burgenland, sonst einheitlich 1.000 m.",
+      "puffer_hinweis": "Bundeslandabhängig (SETTLEMENT_BUFFER_BY_BL): 1.200 m in Niederösterreich und im Burgenland, sonst einheitlich 1.000 m. Die 1.200 m gelten nur um Siedlungen des eigenen Landes und nur innerhalb dieses Landes; über die Landesgrenze hinaus gelten 1.000 m.",
       "quelle": [
         "verwaltungsgrenzen_vgd"
       ],
@@ -1883,14 +1900,180 @@
       "variante": "1d2km",
       "variante_von": "available_cleaned_min_10ha",
       "sigma_m": null
+    },
+    {
+      "index": 51,
+      "name": "settlement_buffer_800m",
+      "label_de": "Siedlungsabstand",
+      "description_de": "Abstand von 800 m um amtliches Wohn-, Misch-, Kern- und Dorfgebiet, einheitlich in allen neun Bundesländern (Variante „800 m überall“).",
+      "category": "Mensch",
+      "value_type": "binary",
+      "clipped_to_austria": false,
+      "is_total": false,
+      "color_rgba": [
+        70,
+        130,
+        220,
+        140
+      ],
+      "default_visible": false,
+      "rolle": "bedingung",
+      "puffer_m": 800.0,
+      "puffer_hinweis": null,
+      "quelle": [
+        "verwaltungsgrenzen_vgd"
+      ],
+      "abgeleitet_von": [
+        "official_settlement_source"
+      ],
+      "familie": "siedlung",
+      "stufe": "zone",
+      "dashboard_layer": false,
+      "variante": "800m",
+      "variante_von": "settlement_buffer",
+      "sigma_m": null
+    },
+    {
+      "index": 52,
+      "name": "exclusion_human_800m",
+      "label_de": "Ausschluss Mensch",
+      "description_de": "Vereinigung aller Ausschlüsse der Kategorie Mensch: Siedlungsabstand, Häuser im Grünen, Gebäude und Anlagen, Verkehr, Hochspannungsfreileitungen, Militär und Luftfahrt; auf das Staatsgebiet zugeschnitten. Variante „800 m überall“: Siedlungsabstand 800 m in ganz Österreich.",
+      "category": "Mensch",
+      "value_type": "binary",
+      "clipped_to_austria": true,
+      "is_total": true,
+      "color_rgba": [
+        255,
+        0,
+        0,
+        130
+      ],
+      "default_visible": false,
+      "rolle": "aggregat_kategorie",
+      "puffer_m": null,
+      "puffer_hinweis": null,
+      "quelle": [],
+      "abgeleitet_von": [
+        "settlement_buffer_800m",
+        "haeuser_im_gruenen",
+        "nonresidential_hulls_buffer",
+        "cableway_buildings_buffer",
+        "general_buildings_buffer",
+        "road_motorway_trunk",
+        "road_federal_state",
+        "rail_main",
+        "cableway_people_150m",
+        "military_restricted_area",
+        "airport_area_major",
+        "airport_runway_corridor_5km",
+        "power_lines_110kv_plus"
+      ],
+      "familie": "summe",
+      "stufe": "summe_zonen",
+      "dashboard_layer": false,
+      "variante": "800m",
+      "variante_von": "exclusion_human",
+      "sigma_m": null
+    },
+    {
+      "index": 53,
+      "name": "all_exclusions_800m",
+      "label_de": "Ausschluss gesamt",
+      "description_de": "Vereinigung der Ausschlüsse aus Mensch, Natur und Geografie: alles, was ausgeschlossen ist. Variante „800 m überall“: Siedlungsabstand 800 m in ganz Österreich.",
+      "category": "Total & Ergebnis",
+      "value_type": "binary",
+      "clipped_to_austria": true,
+      "is_total": true,
+      "color_rgba": [
+        255,
+        0,
+        0,
+        120
+      ],
+      "default_visible": false,
+      "rolle": "aggregat_gesamt",
+      "puffer_m": null,
+      "puffer_hinweis": null,
+      "quelle": [],
+      "abgeleitet_von": [
+        "exclusion_human_800m",
+        "exclusion_nature",
+        "exclusion_geography"
+      ],
+      "familie": "ergebnis",
+      "stufe": "summe_zonen",
+      "dashboard_layer": false,
+      "variante": "800m",
+      "variante_von": "all_exclusions",
+      "sigma_m": null
+    },
+    {
+      "index": 54,
+      "name": "available_after_all_exclusions_raw_800m",
+      "label_de": "Verfügbare Fläche roh",
+      "description_de": "Das Gegenstück zum Gesamtausschluss: die verbleibende Fläche ohne Mindestgrößen-Filter, einschließlich aller Splitter. Variante „800 m überall“: Siedlungsabstand 800 m in ganz Österreich.",
+      "category": "Total & Ergebnis",
+      "value_type": "binary",
+      "clipped_to_austria": true,
+      "is_total": false,
+      "color_rgba": [
+        0,
+        220,
+        120,
+        150
+      ],
+      "default_visible": false,
+      "rolle": "verfuegbarkeit_roh",
+      "puffer_m": null,
+      "puffer_hinweis": null,
+      "quelle": [],
+      "abgeleitet_von": [
+        "all_exclusions_800m"
+      ],
+      "familie": "ergebnis",
+      "stufe": "ergebnis",
+      "dashboard_layer": false,
+      "variante": "800m",
+      "variante_von": "available_after_all_exclusions_raw",
+      "sigma_m": null
+    },
+    {
+      "index": 55,
+      "name": "available_cleaned_min_10ha_800m",
+      "label_de": "Eignungsflächen",
+      "description_de": "Das Endergebnis: die nach Abzug aller Ausschlüsse verbleibende Fläche, bereinigt um Splitter; nur zusammenhängende Flächen ab 10 ha. Variante „800 m überall“: Siedlungsabstand 800 m in ganz Österreich.",
+      "category": "Total & Ergebnis",
+      "value_type": "binary",
+      "clipped_to_austria": true,
+      "is_total": false,
+      "color_rgba": [
+        0,
+        255,
+        0,
+        185
+      ],
+      "default_visible": false,
+      "rolle": "verfuegbarkeit_bereinigt",
+      "puffer_m": null,
+      "puffer_hinweis": null,
+      "quelle": [],
+      "abgeleitet_von": [
+        "available_after_all_exclusions_raw_800m"
+      ],
+      "familie": "ergebnis",
+      "stufe": "ergebnis",
+      "dashboard_layer": false,
+      "variante": "800m",
+      "variante_von": "available_cleaned_min_10ha",
+      "sigma_m": null
     }
   ],
   "parameters": {
     "MIN_FRAGMENT_AREA_HA": "10.0",
     "PIPELINE": "widmung_v2",
-    "BAND_SCHEMA": "varianten-50-nov-2026",
+    "BAND_SCHEMA": "varianten-55-dez-2026",
     "SETTLEMENT_BUFFER_BY_BL": "{\"Burgenland\": 1200.0, \"Kärnten\": 1000.0, \"Niederösterreich\": 1200.0, \"Oberösterreich\": 1000.0, \"Salzburg\": 1000.0, \"Steiermark\": 1000.0, \"Tirol\": 1000.0, \"Vorarlberg\": 1000.0, \"Wien\": 1000.0}",
-    "SETTLEMENT_BUFFER_VARIANTEN": "{\"1d2km\": {\"Burgenland\": 1200.0, \"Kärnten\": 1200.0, \"Niederösterreich\": 1200.0, \"Oberösterreich\": 1200.0, \"Salzburg\": 1200.0, \"Steiermark\": 1200.0, \"Tirol\": 1200.0, \"Vorarlberg\": 1200.0, \"Wien\": 1200.0}, \"1km\": {\"Burgenland\": 1000.0, \"Kärnten\": 1000.0, \"Niederösterreich\": 1000.0, \"Oberösterreich\": 1000.0, \"Salzburg\": 1000.0, \"Steiermark\": 1000.0, \"Tirol\": 1000.0, \"Vorarlberg\": 1000.0, \"Wien\": 1000.0}, \"default\": {\"Burgenland\": 1200.0, \"Kärnten\": 1000.0, \"Niederösterreich\": 1200.0, \"Oberösterreich\": 1000.0, \"Salzburg\": 1000.0, \"Steiermark\": 1000.0, \"Tirol\": 1000.0, \"Vorarlberg\": 1000.0, \"Wien\": 1000.0}}",
+    "SETTLEMENT_BUFFER_VARIANTEN": "{\"1d2km\": {\"Burgenland\": 1200.0, \"Kärnten\": 1200.0, \"Niederösterreich\": 1200.0, \"Oberösterreich\": 1200.0, \"Salzburg\": 1200.0, \"Steiermark\": 1200.0, \"Tirol\": 1200.0, \"Vorarlberg\": 1200.0, \"Wien\": 1200.0}, \"1km\": {\"Burgenland\": 1000.0, \"Kärnten\": 1000.0, \"Niederösterreich\": 1000.0, \"Oberösterreich\": 1000.0, \"Salzburg\": 1000.0, \"Steiermark\": 1000.0, \"Tirol\": 1000.0, \"Vorarlberg\": 1000.0, \"Wien\": 1000.0}, \"800m\": {\"Burgenland\": 800.0, \"Kärnten\": 800.0, \"Niederösterreich\": 800.0, \"Oberösterreich\": 800.0, \"Salzburg\": 800.0, \"Steiermark\": 800.0, \"Tirol\": 800.0, \"Vorarlberg\": 800.0, \"Wien\": 800.0}, \"default\": {\"Burgenland\": 1200.0, \"Kärnten\": 1000.0, \"Niederösterreich\": 1200.0, \"Oberösterreich\": 1000.0, \"Salzburg\": 1000.0, \"Steiermark\": 1000.0, \"Tirol\": 1000.0, \"Vorarlberg\": 1000.0, \"Wien\": 1000.0}}",
     "HIG_FAMILY_BUFFER_M": "750.0",
     "NONRESIDENTIAL_HULL_BUFFER_M": "25.0",
     "HIG_CHAIN_M": "200.0",
@@ -2053,7 +2236,11 @@
           47,
           48,
           49,
-          50
+          50,
+          52,
+          53,
+          54,
+          55
         ]
       },
       "severity": "methodisch",
@@ -2091,7 +2278,11 @@
           47,
           48,
           49,
-          50
+          50,
+          52,
+          53,
+          54,
+          55
         ]
       },
       "severity": "methodisch",
@@ -2114,7 +2305,10 @@
     "available_cleaned_min_10ha_1km",
     "all_exclusions_1d2km",
     "available_after_all_exclusions_raw_1d2km",
-    "available_cleaned_min_10ha_1d2km"
+    "available_cleaned_min_10ha_1d2km",
+    "all_exclusions_800m",
+    "available_after_all_exclusions_raw_800m",
+    "available_cleaned_min_10ha_800m"
   ],
   "dkm_geoparquet_wirkungspfad": [
     "haeuser_im_gruenen_streusiedlung",
@@ -2139,7 +2333,11 @@
     "exclusion_human_1d2km",
     "all_exclusions_1d2km",
     "available_after_all_exclusions_raw_1d2km",
-    "available_cleaned_min_10ha_1d2km"
+    "available_cleaned_min_10ha_1d2km",
+    "exclusion_human_800m",
+    "all_exclusions_800m",
+    "available_after_all_exclusions_raw_800m",
+    "available_cleaned_min_10ha_800m"
   ],
   "cableway_typ_wirkungspfad": [
     "cableway_buildings_source",
@@ -2160,6 +2358,10 @@
     "exclusion_human_1d2km",
     "all_exclusions_1d2km",
     "available_after_all_exclusions_raw_1d2km",
-    "available_cleaned_min_10ha_1d2km"
+    "available_cleaned_min_10ha_1d2km",
+    "exclusion_human_800m",
+    "all_exclusions_800m",
+    "available_after_all_exclusions_raw_800m",
+    "available_cleaned_min_10ha_800m"
   ]
 }

@@ -1,16 +1,16 @@
 {
-  "count": 4032,
-  "totalHa": 355105,
+  "count": 4036,
+  "totalHa": 355772,
   "perBundesland": {
-    "Niederösterreich": 143657,
-    "Burgenland": 55252,
-    "Steiermark": 48254,
-    "Oberösterreich": 37162,
+    "Niederösterreich": 143782,
+    "Burgenland": 55458,
+    "Steiermark": 48483,
+    "Oberösterreich": 37228,
     "Kärnten": 27132,
     "Salzburg": 19448,
     "Tirol": 18948,
     "Vorarlberg": 4917,
-    "Wien": 253,
+    "Wien": 295,
     "(unassigned)": 81
   },
   "variants": {
@@ -44,6 +44,22 @@
         "Vorarlberg": 4711,
         "(unassigned)": 81,
         "Wien": 54
+      }
+    },
+    "800m": {
+      "count": 4842,
+      "totalHa": 504115,
+      "perBundesland": {
+        "Niederösterreich": 244232,
+        "Burgenland": 88160,
+        "Steiermark": 52000,
+        "Oberösterreich": 44381,
+        "Kärnten": 29515,
+        "Salzburg": 20268,
+        "Tirol": 19766,
+        "Vorarlberg": 5147,
+        "Wien": 509,
+        "(unassigned)": 138
       }
     }
   }

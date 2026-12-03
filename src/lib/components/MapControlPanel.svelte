@@ -113,6 +113,7 @@
 		default: { label: "Gesetzliche Abstände", note: "1,2 km in Niederösterreich und im Burgenland, sonst 1 km" },
 		"1km": { label: "1 km überall", note: "1 km in ganz Österreich" },
 		"1d2km": { label: "1,2 km überall", note: "1,2 km in ganz Österreich" },
+		"800m": { label: "800 m überall", note: "800 m in ganz Österreich" },
 	};
 	function variantText(key: string) {
 		const v = SETTLEMENT_VARIANTS.find((d) => d.key === key);

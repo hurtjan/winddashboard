@@ -40,7 +40,7 @@ OUT = os.path.join(REPO, "src/lib/config/bands.ts")
 # alte Datei zu überschreiben — sonst passen bis zum Deploy die band_id in den
 # Kacheln nicht mehr zu bands.ts der Live-Seite. Lokal heißt die Datei weiter
 # windkraft_exclusion_bands.mbtiles, hochgeladen wird sie als <TILESET_ID>.mbtiles.
-TILESET_ID = "windkraft_exclusion_bands_v3"
+TILESET_ID = "windkraft_exclusion_bands_v4"
 
 # Zusätzlich zu den "bedingung"-Bändern aufgenommen, siehe Modulkopf.
 EXTRA_BANDS = ["exclusion_nature"]

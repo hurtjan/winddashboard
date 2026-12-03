@@ -1,8 +1,8 @@
 import { TILE_SERVER_BASE } from "./tiles";
 // ⚠️ Erzeugt von scripts/generate_bands_config.py — nicht von Hand ändern.
 // Quelle: scripts/raster/abschichtung.bands.json
-// Bandschema: varianten-50-nov-2026
-// Manifest erzeugt: 2026-11-18T14:22:53Z
+// Bandschema: varianten-55-dez-2026
+// Manifest erzeugt: 2026-12-03T11:02:52Z
 //
 // Layer sind alle Bänder mit `dashboard_layer: true` und `rolle: "bedingung"`,
 // plus `exclusion_nature` (widmung_v2 blendet die einzelnen Schutzgebietsbänder
@@ -49,6 +49,12 @@ export const SETTLEMENT_VARIANTS: SettlementVariantDef[] = [
 		description: "1.200 m in ganz Österreich.",
 		isDefault: false,
 	},
+	{
+		key: "800m",
+		label: "800 m überall",
+		description: "800 m in ganz Österreich.",
+		isDefault: false,
+	},
 ];
 export const DEFAULT_VARIANT: string =
 	SETTLEMENT_VARIANTS.find((v) => v.isDefault)?.key ?? "default";
@@ -74,10 +80,10 @@ export const BAND_DEFS: BandDef[] = [
 		slug: "settlement_buffer",
 		label: "Siedlungsabstand",
 		description:
-			"Abstand von 1.000 m um amtliches Wohn-, Misch-, Kern- und Dorfgebiet aller neun Bundesländer; in Niederösterreich und im Burgenland 1.200 m.",
+			"Abstand von 1.000 m um amtliches Wohn-, Misch-, Kern- und Dorfgebiet aller neun Bundesländer; um Siedlungen in Niederösterreich und im Burgenland 1.200 m, jeweils nur innerhalb des eigenen Landes, über die Landesgrenze hinaus 1.000 m.",
 		color: "#4682dc8c",
 		group: "human",
-		variants: { "1km": "settlement_buffer_1km", "1d2km": "settlement_buffer_1d2km" },
+		variants: { "1km": "settlement_buffer_1km", "1d2km": "settlement_buffer_1d2km", "800m": "settlement_buffer_800m" },
 	},
 	{
 		band: 7,
@@ -245,4 +251,4 @@ export function bandSourceId(slug: string): string {
 }
 
 export const EXCLUSION_BANDS_SOURCE = "exclusion-bands";
-export const EXCLUSION_BANDS_TILES = `${TILE_SERVER_BASE}/data/windkraft_exclusion_bands_v3/{z}/{x}/{y}.pbf`;
+export const EXCLUSION_BANDS_TILES = `${TILE_SERVER_BASE}/data/windkraft_exclusion_bands_v4/{z}/{x}/{y}.pbf`;

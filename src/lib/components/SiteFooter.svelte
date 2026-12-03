@@ -2,9 +2,12 @@
 	/**
 	 * Fußzeile mit Datenhinweis — gleicher Wortlaut wie in der Presseaussendung
 	 * vom 25.11.2026 ("Datenhinweis & Methodik"). Auf der Kartenseite und auf
-	 * /methodik; dort ohne den Link auf sich selbst.
+	 * /methodik und /changelog; dort jeweils ohne den Link auf sich selbst.
 	 */
-	let { showMethodikLink = true }: { showMethodikLink?: boolean } = $props();
+	let {
+		showMethodikLink = true,
+		showChangelogLink = true,
+	}: { showMethodikLink?: boolean; showChangelogLink?: boolean } = $props();
 </script>
 
 <div class="space-y-4">
@@ -44,10 +47,16 @@
 				class="text-sm font-semibold transition-colors inline-flex items-center gap-1 underline-offset-2 hover:underline"
 				style="color: var(--blue-sky-ink);"
 			>
-				Wie wir rechnen: Methodik
-				<svg class="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
-					<path stroke-linecap="round" stroke-linejoin="round" d="M17 8l4 4m0 0l-4 4m4-4H3" />
-				</svg>
+				Methodik
+			</a>
+		{/if}
+		{#if showChangelogLink}
+			<a
+				href="/changelog"
+				class="text-sm font-semibold transition-colors inline-flex items-center gap-1 underline-offset-2 hover:underline"
+				style="color: var(--blue-sky-ink);"
+			>
+				Changelog
 			</a>
 		{/if}
 	</div>

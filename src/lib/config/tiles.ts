@@ -56,7 +56,7 @@ export const AUSTRIA_ZOOM = 6.8;
 // eigene Kachel-ID, statt die alte Datei zu überschreiben. So zeigt die Seite
 // bis zum Deploy weiter die zu ihren Texten passenden Flächen, und der neue
 // Code schaltet mit dem Deploy um.
-const POSSIBLE_ZONES_ID = 'windkraft_possible_zones_v3';
+const POSSIBLE_ZONES_ID = 'windkraft_possible_zones_v4';
 export const POSSIBLE_ZONES_TILES =
 	`${TILE_SERVER_BASE}/data/${POSSIBLE_ZONES_ID}/{z}/{x}/{y}.pbf`;
 /**

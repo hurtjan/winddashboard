@@ -1,4 +1,5 @@
 import { error } from '@sveltejs/kit';
+import { dev } from '$app/environment';
 import { TILE_ORIGIN } from '$lib/config/tiles';
 import type { RequestHandler } from './$types';
 
@@ -21,6 +22,20 @@ const CACHE = 'public, max-age=3600, s-maxage=604800, stale-while-revalidate=864
 export const GET: RequestHandler = async ({ params }) => {
 	const path = params.path;
 	if (!ALLOWED.test(path)) error(404, 'Not found');
+
+	// Entwicklungsserver: noch nicht hochgeladene Kachelsätze aus scripts/raster/.
+	if (dev) {
+		const { localTile } = await import('$lib/server/localTiles');
+		const tile = await localTile(path);
+		if (tile !== undefined) {
+			const headers: Record<string, string> = {
+				'cache-control': 'no-store',
+				'content-type': 'application/x-protobuf'
+			};
+			if (tile && tile[0] === 0x1f && tile[1] === 0x8b) headers['content-encoding'] = 'gzip';
+			return new Response(tile ? new Uint8Array(tile) : null, { headers });
+		}
+	}
 
 	let upstream: Response;
 	try {
