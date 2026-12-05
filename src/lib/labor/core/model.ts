@@ -407,6 +407,10 @@ export class AreaModel {
 		const rest = new Uint8Array(n);
 		const refRest = 1 << this.refBit['rest_roh'];
 		const ref = this.data.referenz;
+		// Rechengebiet wie der Produzent: Land-Band ODER vom Produzenten bewertete Zelle
+		// (rest_roh / alle_ausschluesse). An der Staatsgrenze ist der Gültigkeitsbereich
+		// des Produzenten etwas größer als das gerasterte Land-Band.
+		const valid = this.validRefMask();
 		let restCells = 0;
 		let refCells = 0;
 		let gained = 0;
@@ -414,7 +418,7 @@ export class AreaModel {
 		for (let y = this.ay0; y < this.ay1; y++) {
 			for (let x = this.ax0; x < this.ax1; x++) {
 				const i = y * w + x;
-				const r = excl[i] === 0 && land[i] > 0 ? 1 : 0;
+				const r = excl[i] === 0 && (land[i] > 0 || (ref[i] & valid) !== 0) ? 1 : 0;
 				rest[i] = r;
 				const rr = ref[i] & refRest ? 1 : 0;
 				restCells += r;
@@ -469,6 +473,13 @@ export class AreaModel {
 		};
 	}
 
+	/** Referenzbits, die eine Zelle als Teil des Produzenten-Rechengebiets markieren. */
+	private validRefMask(): number {
+		let v = 1 << this.refBit['rest_roh'];
+		if (this.refBit['alle_ausschluesse'] !== undefined) v |= 1 << this.refBit['alle_ausschluesse'];
+		return v;
+	}
+
 	private render(excl: Uint8Array, rest: Uint8Array, view: 'analyse' | 'diff'): Piece[] {
 		// Farben je Klasse (RGBA); 0 = frei/Restfläche, separat
 		// Farben wie die Legende (ui/palette.ts, aus den Bandfarben des Dashboards)
@@ -482,6 +493,7 @@ export class AreaModel {
 		const refRest = 1 << this.refBit['rest_roh'];
 		const ref = this.data.referenz;
 		const land = this.data.land;
+		const valid = this.validRefMask();
 		const out: Piece[] = [];
 		for (let py = this.ay0; py < this.ay1; py += PIECE) {
 			for (let px = this.ax0; px < this.ax1; px += PIECE) {
@@ -492,7 +504,7 @@ export class AreaModel {
 					for (let x = 0; x < pw; x++) {
 						const i = (py + y) * w + px + x;
 						const o = (y * pw + x) * 4;
-						if (land[i] === 0) continue;
+						if (land[i] === 0 && (ref[i] & valid) === 0) continue;
 						let c: [number, number, number, number] | null = null;
 						const wasRest = (ref[i] & refRest) !== 0;
 						if (view === 'diff') {
