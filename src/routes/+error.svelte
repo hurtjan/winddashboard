@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { base } from "$app/paths";
 	import { page } from '$app/stores';
 	import SeoHead from '$lib/components/SeoHead.svelte';
 
@@ -28,7 +29,7 @@
 		</h1>
 		<p class="text-base leading-relaxed text-slate-600 mb-6">{message}</p>
 		<a
-			href="/"
+			href="{base}/"
 			class="inline-flex items-center gap-1.5 text-sm font-semibold rounded-full px-4 py-2 transition-colors"
 			style="background: #eef3ff; color: var(--blue-dark);"
 		>

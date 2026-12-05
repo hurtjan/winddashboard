@@ -1,5 +1,7 @@
 <script lang="ts">
+	import { base } from "$app/paths";
 	import { goto } from '$app/navigation';
+	import { STATIC_BUILD } from '$lib/config/staticBuild';
 	import { track, trackRegionSelect } from '$lib/analytics';
 	import { selectedRegion } from '$lib/stores/windStore';
 	import type { Region } from '$lib/stores/windStore';
@@ -15,6 +17,8 @@
 
 	async function search(q: string) {
 		if (q.length < 2) { results = []; open = false; return; }
+		// Suche läuft über die Regions-API — in der statischen Testversion aus.
+		if (STATIC_BUILD) { results = []; open = false; return; }
 		loading = true;
 		try {
 			const fields = 'id,name,slug,code,layer,layer_label,postcodes,center,outline,parents';
@@ -92,7 +96,7 @@
 	function selectRegion(r: Region) {
 		selectedRegion.set(r);
 		trackRegionSelect(r, 'search');
-		goto('/regions/' + r.slug, { noScroll: true });
+		goto(`${base}/regions/` + r.slug, { noScroll: true });
 		open = false;
 		activeIndex = -1;
 		inputEl?.blur();
@@ -101,7 +105,7 @@
 	function clearSelection() {
 		track('Region Reset', { from: 'search' });
 		selectedRegion.set(null);
-		goto('/', { noScroll: true });
+		goto(`${base}/`, { noScroll: true });
 		inputEl?.focus();
 	}
 

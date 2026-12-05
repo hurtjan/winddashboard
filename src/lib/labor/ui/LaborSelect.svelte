@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { base } from "$app/paths";
 	/**
 	 * Gebietswahl fürs Labor auf der Dashboard-Karte: Rechteck aufziehen,
 	 * verschieben, Haken → /flaechenlabor öffnet sich für genau dieses Gebiet.
@@ -83,7 +84,7 @@
 		const c = map.getCenter();
 		const q = `area=${draft.c0},${draft.r0},${draft.c1},${draft.r1}&center=${c.lng.toFixed(5)},${c.lat.toFixed(5)}&zoom=${map.getZoom().toFixed(2)}`;
 		close();
-		goto(`/flaechenlabor?${q}`);
+		goto(`${base}/flaechenlabor?${q}`);
 	}
 	function close() {
 		cancelDraw();

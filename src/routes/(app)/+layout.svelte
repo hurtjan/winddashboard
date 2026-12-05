@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { DATA_BASE } from "$lib/config/staticBuild";
+	import { base } from "$app/paths";
 	import Map from "$lib/components/Map.svelte";
 	import WindParticles from "$lib/components/WindParticles.svelte";
 	import DotGrid from "$lib/components/DotGrid.svelte";
@@ -30,7 +32,7 @@
 			storyComplete.set(true);
 		}
 		if (browser) {
-			fetch("/data/zone_stats.json")
+			fetch(`${DATA_BASE}/data/zone_stats.json`)
 				.then((r) => r.json())
 				.then((stats) => zoneStats.set(stats))
 				.catch(() => {});

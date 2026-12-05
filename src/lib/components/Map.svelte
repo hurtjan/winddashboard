@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { DATA_BASE } from "$lib/config/staticBuild";
+	import { base } from "$app/paths";
 	import { onMount, onDestroy } from "svelte";
 	import { get } from "svelte/store";
 	import { goto } from "$app/navigation";
@@ -27,7 +29,7 @@
 	import type { BandGroup, BandDef } from "$lib/config/bands";
 	import type { LayerSpecification } from "maplibre-gl";
 	import {
-		TILE_SERVER_BASE,
+		tileUrl,
 		BASEMAP_STYLE,
 		AUSTRIA_CENTER,
 		AUSTRIA_ZOOM,
@@ -45,6 +47,8 @@
 		TURBINE_MIN_ZOOM,
 		TURBINE_MAX_ZOOM,
 	} from "$lib/config/tiles";
+	import { STATIC_BUILD, OSM_TURBINES_PATH } from "$lib/config/staticBuild";
+	import { registerStaticTiles } from "$lib/static/tileProtocol";
 	import type { Region } from "$lib/stores/windStore";
 	import { laborReturnView } from "$lib/stores/laborSelect";
 	import {
@@ -204,6 +208,7 @@
 		let labelLayers: LayerSpecification[] = [];
 		let contextLayers: LayerSpecification[] = [];
 
+		if (STATIC_BUILD) registerStaticTiles(maplibregl);
 		const map = new maplibregl.Map({
 			container: mapContainer,
 			center: AUSTRIA_CENTER,
@@ -392,10 +397,10 @@
 		// ── Helpers (defined inside onMount so they close over `map` and `maplibregl`) ──
 
 		function addSources() {
-			map.addSource("exclusion-schutz", { type: "geojson", data: "/data/exclusion_schutz.json" });
-			map.addSource("exclusion-siedlung", { type: "geojson", data: "/data/exclusion_siedlung.json" });
-			map.addSource("exclusion-sonstige", { type: "geojson", data: "/data/exclusion_sonstige.json" });
-			map.addSource("exclusion-wind", { type: "geojson", data: "/data/exclusion_wind.json" });
+			map.addSource("exclusion-schutz", { type: "geojson", data: `${DATA_BASE}/data/exclusion_schutz.json` });
+			map.addSource("exclusion-siedlung", { type: "geojson", data: `${DATA_BASE}/data/exclusion_siedlung.json` });
+			map.addSource("exclusion-sonstige", { type: "geojson", data: `${DATA_BASE}/data/exclusion_sonstige.json` });
+			map.addSource("exclusion-wind", { type: "geojson", data: `${DATA_BASE}/data/exclusion_wind.json` });
 
 			// Vektorkacheln statt GeoJSON: die 15-MB-Datei wurde bei jedem Aufruf
 			// vollständig geladen, jetzt kommt nur der sichtbare Ausschnitt.
@@ -416,12 +421,12 @@
 			// Windkraftzone gezeichnet — ein Ausschluss darf nie so aussehen.
 			map.addSource("official-exclusion", {
 				type: "geojson",
-				data: "/data/official_exclusion.json",
+				data: `${DATA_BASE}/data/official_exclusion.json`,
 			});
 
 			map.addSource("official-zones", {
 				type: "geojson",
-				data: "/data/official_zoning.json",
+				data: `${DATA_BASE}/data/official_zoning.json`,
 				generateId: true,
 			});
 
@@ -431,19 +436,22 @@
 			// dort stehen 397 von 423 Anlagen außerhalb der ausgewiesenen Zonen.
 			map.addSource("wka-hulls", {
 				type: "geojson",
-				data: "/data/wka_bestand_ausserhalb_zonen.json",
+				data: `${DATA_BASE}/data/wka_bestand_ausserhalb_zonen.json`,
 				generateId: true,
 			});
 
 			// Vektorkacheln statt GeoJSON — Grund siehe TURBINE_TILES in
 			// config/tiles.ts: der Datensatz darf nicht weitergegeben werden.
-			map.addSource("turbines", {
-				type: "vector",
-				tiles: [TURBINE_TILES],
-				minzoom: TURBINE_MIN_ZOOM,
-				maxzoom: TURBINE_MAX_ZOOM,
-				attribution: "© Klimadashboard",
-			});
+			// Statische Testversion: OSM-Anlagen statt des lizenzierten Datensatzes.
+			map.addSource("turbines", STATIC_BUILD
+				? { type: "geojson", data: `${DATA_BASE}${OSM_TURBINES_PATH}`, attribution: "© OpenStreetMap-Mitwirkende (ODbL)" }
+				: {
+					type: "vector",
+					tiles: [TURBINE_TILES],
+					minzoom: TURBINE_MIN_ZOOM,
+					maxzoom: TURBINE_MAX_ZOOM,
+					attribution: "© Klimadashboard",
+				});
 
 			map.addSource("classification-raster", {
 				type: "raster",
@@ -456,14 +464,14 @@
 
 			map.addSource("zone-centroids", {
 				type: "geojson",
-				data: "/data/zone_centroids.json",
+				data: `${DATA_BASE}/data/zone_centroids.json`,
 			});
 
 			map.addSource("municipalities", {
 				type: "vector",
 				// Kacheln statt TileJSON-URL, damit auch sie über den Proxy laufen
 				// (config/tiles.ts). Zoomstufen wie in municipalities-at.json.
-				tiles: [`${TILE_SERVER_BASE}/data/municipalities-at/{z}/{x}/{y}.pbf`],
+				tiles: [tileUrl("municipalities-at", "pbf")],
 				minzoom: 5,
 				maxzoom: 12,
 				promoteId: { "municipalities": "AGS" },
@@ -486,7 +494,7 @@
 		// ── Austria mask: loaded from static GeoJSON ───────────────────────────────
 		async function addAustriaMask() {
 			try {
-				const res = await fetch("/data/austria_outline.json");
+				const res = await fetch(`${DATA_BASE}/data/austria_outline.json`);
 				const feature: GeoJSON.Feature = await res.json();
 				const outline = feature.geometry as
 					| GeoJSON.Polygon
@@ -693,7 +701,7 @@
 				id: "turbines",
 				type: "circle",
 				source: "turbines",
-				"source-layer": TURBINE_LAYER,
+				...(STATIC_BUILD ? {} : { "source-layer": TURBINE_LAYER }),
 				minzoom: 4.5,
 				paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 4.5, 1.2, 7, 2, 10, 3.5, 13, 5], "circle-color": "#1e3a8a", "circle-stroke-color": "#ffffff", "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 4.5, 0.3, 8, 1], "circle-opacity": 0.85 },
 			}, B);
@@ -1098,6 +1106,8 @@
 				if (muniFeat.length === 0) return;
 				const ags = muniFeat[0].properties?.AGS as string | undefined;
 				if (!ags) return;
+				// Gemeindeseiten brauchen die Regions-API — in der statischen Testversion aus.
+				if (STATIC_BUILD) return;
 				const fields = "id,name,slug,code,layer,layer_label,postcodes,center,outline,parents";
 				const res = await fetch(
 					`https://base.klimadashboard.org/items/regions?filter[country][_eq]=AT&filter[code][_eq]=${encodeURIComponent(ags)}&fields=${fields}&limit=1`,
@@ -1107,7 +1117,7 @@
 				if (!region) return;
 				selectedRegion.set(region);
 				trackRegionSelect(region, "map");
-				goto("/regions/" + region.slug, { noScroll: true });
+				goto(`${base}/regions/` + region.slug, { noScroll: true });
 			});
 
 			map.on("mouseleave", () => {

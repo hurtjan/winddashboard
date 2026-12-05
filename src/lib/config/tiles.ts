@@ -1,4 +1,5 @@
 import { env } from '$env/dynamic/public';
+import { STATIC_BUILD } from './staticBuild';
 
 /** Der eigentliche Kachelserver (TileServer GL hinter Apache, 2 Kerne). */
 export const TILE_ORIGIN = 'https://tiles.klimadashboard.org';
@@ -22,8 +23,18 @@ export const TILE_SERVER_BASE =
 	env.PUBLIC_TILE_BASE ||
 	(typeof location !== 'undefined' ? `${location.origin}/tiles` : '/tiles');
 
+/**
+ * Kachel-URL eines Kachelsatzes. In der statischen Testversion (STATIC_BUILD)
+ * kommen die Kacheln aus PMTiles-Dateien des Builds über das Protokoll
+ * `wdstatic://` (src/lib/static/tileProtocol.ts); lokale Namen ohne `_vN`.
+ */
+export function tileUrl(id: string, ext: "pbf" | "png"): string {
+	if (STATIC_BUILD) return `wdstatic://${id.replace(/_v\d+(?=_|$)/, "")}/{z}/{x}/{y}`;
+	return `${TILE_SERVER_BASE}/data/${id}/{z}/{x}/{y}.${ext}`;
+}
+
 // TileServer GL serves raw MBTiles data at /data/{id}/{z}/{x}/{y}.{format}
-export const CLASSIFICATION_TILES = `${TILE_SERVER_BASE}/data/windkraft_classification/{z}/{x}/{y}.png`;
+export const CLASSIFICATION_TILES = tileUrl('windkraft_classification', 'png');
 export const CLASSIFICATION_TILES_MIN_ZOOM = 6;
 export const CLASSIFICATION_TILES_MAX_ZOOM = 13;
 
@@ -57,8 +68,7 @@ export const AUSTRIA_ZOOM = 6.8;
 // bis zum Deploy weiter die zu ihren Texten passenden Flächen, und der neue
 // Code schaltet mit dem Deploy um.
 const POSSIBLE_ZONES_ID = 'windkraft_possible_zones_v4';
-export const POSSIBLE_ZONES_TILES =
-	`${TILE_SERVER_BASE}/data/${POSSIBLE_ZONES_ID}/{z}/{x}/{y}.pbf`;
+export const POSSIBLE_ZONES_TILES = tileUrl(POSSIBLE_ZONES_ID, 'pbf');
 /**
  * Kachel-URL der Potenzialflächen für eine Siedlungsabstands-Variante. Jede
  * Variante ist eine eigene MBTiles-Datei mit demselben Layernamen
@@ -67,7 +77,7 @@ export const POSSIBLE_ZONES_TILES =
 export function possibleZonesTiles(variant: string): string {
 	return variant === 'default'
 		? POSSIBLE_ZONES_TILES
-		: `${TILE_SERVER_BASE}/data/${POSSIBLE_ZONES_ID}_${variant}/{z}/{x}/{y}.pbf`;
+		: tileUrl(`${POSSIBLE_ZONES_ID}_${variant}`, 'pbf');
 }
 export const POSSIBLE_ZONES_LAYER = 'possible_zones';
 // 4, nicht 5: die Karte lässt auf schmalen Fenstern minZoom 4.5 zu. Mit einer
@@ -82,7 +92,7 @@ export const POSSIBLE_ZONES_MAX_ZOOM = 14;
 // weitergegeben werden. Als Datei unter static/data/ lag er im öffentlichen
 // Repository und ging bei jedem Aufruf am Stück an den Browser; als Kacheln
 // bekommt der Browser nur den sichtbaren Ausschnitt.
-export const TURBINE_TILES = `${TILE_SERVER_BASE}/data/windkraft_turbines/{z}/{x}/{y}.pbf`;
+export const TURBINE_TILES = tileUrl('windkraft_turbines', 'pbf');
 export const TURBINE_LAYER = 'existing_turbines';
 export const TURBINE_MIN_ZOOM = 4;
 export const TURBINE_MAX_ZOOM = 14;

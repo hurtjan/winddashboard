@@ -1,4 +1,4 @@
-import { TILE_SERVER_BASE } from "./tiles";
+import { tileUrl } from "./tiles";
 // ⚠️ Erzeugt von scripts/generate_bands_config.py — nicht von Hand ändern.
 // Quelle: scripts/raster/abschichtung.bands.json
 // Bandschema: varianten-55-dez-2026
@@ -251,4 +251,4 @@ export function bandSourceId(slug: string): string {
 }
 
 export const EXCLUSION_BANDS_SOURCE = "exclusion-bands";
-export const EXCLUSION_BANDS_TILES = `${TILE_SERVER_BASE}/data/windkraft_exclusion_bands_v4/{z}/{x}/{y}.pbf`;
+export const EXCLUSION_BANDS_TILES = tileUrl("windkraft_exclusion_bands_v4", "pbf");

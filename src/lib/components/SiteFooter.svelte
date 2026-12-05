@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { base } from "$app/paths";
 	/**
 	 * Fußzeile mit Datenhinweis — gleicher Wortlaut wie in der Presseaussendung
 	 * vom 25.11.2026 ("Datenhinweis & Methodik"). Auf der Kartenseite und auf
@@ -43,7 +44,7 @@
 		>
 		{#if showMethodikLink}
 			<a
-				href="/methodik"
+				href="{base}/methodik"
 				class="text-sm font-semibold transition-colors inline-flex items-center gap-1 underline-offset-2 hover:underline"
 				style="color: var(--blue-sky-ink);"
 			>
@@ -52,7 +53,7 @@
 		{/if}
 		{#if showChangelogLink}
 			<a
-				href="/changelog"
+				href="{base}/changelog"
 				class="text-sm font-semibold transition-colors inline-flex items-center gap-1 underline-offset-2 hover:underline"
 				style="color: var(--blue-sky-ink);"
 			>

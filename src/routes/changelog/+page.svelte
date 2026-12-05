@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { base } from "$app/paths";
 	// Änderungsprotokoll der Daten. Zeigt nur die jeweils aktuelle Lieferung (Entscheidung 3.12.2026), frühere stehen in PIPELINE.md; die Zahlen
 	// stammen aus dem Band-für-Band-Vergleich gegen die Vorlieferung und aus
 	// geodata/zone_stats.json bzw. region_stats.json (siehe PIPELINE.md).
@@ -55,7 +56,7 @@
 <nav class="border-b border-slate-200 bg-white sticky top-0 z-10">
 	<div class="max-w-4xl mx-auto px-4 sm:px-6 py-4 flex items-center gap-4">
 		<a
-			href="/"
+			href="{base}/"
 			class="flex items-center gap-2 text-sm font-semibold transition-colors rounded focus-visible:ring-2 focus-visible:ring-blue-400"
 			style="color: var(--blue-dark);"
 		>
@@ -83,7 +84,7 @@
 		<p class="text-lg text-slate-600 leading-relaxed max-w-2xl">
 			Die Karte beruht auf dem Datensatz „Abschichtung Windkraft Österreich“, der laufend verbessert
 			wird. Hier steht, was sich mit der letzten Aktualisierung geändert hat. Wie wir grundsätzlich
-			rechnen, erklärt die <a href="/methodik" class="underline underline-offset-2 hover:text-slate-900">Methodik</a>.
+			rechnen, erklärt die <a href="{base}/methodik" class="underline underline-offset-2 hover:text-slate-900">Methodik</a>.
 		</p>
 		<p class="text-base text-slate-700 leading-relaxed max-w-2xl mt-4">
 			<strong>Datensatz:</strong> J. Hurt, „Wind power exclusion and suitability areas for Austria on a

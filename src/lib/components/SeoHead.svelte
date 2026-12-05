@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { page } from "$app/stores";
+	import { STATIC_BUILD } from "$lib/config/staticBuild";
 
 	/**
 	 * Zentrale Stelle für Titel, Beschreibung, Canonical und Social-Karten.
@@ -35,6 +36,10 @@
 </script>
 
 <svelte:head>
+	{#if STATIC_BUILD}
+	<title>iqopi wk test (Entwurf)</title>
+	<meta name="robots" content="noindex, nofollow" />
+	{:else}
 	<title>{title}</title>
 	<meta name="description" content={description} />
 	<link rel="canonical" href={canonical} />
@@ -56,4 +61,5 @@
 	<meta name="twitter:description" content={description} />
 	<meta name="twitter:image" content={imageUrl} />
 	<meta name="twitter:image:alt" content={imageAlt} />
+	{/if}
 </svelte:head>
