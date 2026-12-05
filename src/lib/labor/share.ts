@@ -1,0 +1,260 @@
+/**
+ * Labor-Zustand als teilbarer Link (/flaechenlabor#s=…), nur auf ausdrücklichen
+ * Wunsch („Teilen“), nie laufend in der Adresse. Der Hash geht nicht an den
+ * Server.
+ *
+ * Format „1.“ + base64url(deflate-raw(JSON)). Das JSON ist kompakt: nur
+ * Abweichungen von den Vorgaben, Koordinaten auf ganze Meter gerundet und je
+ * Ring deltakodiert. Beim Öffnen gilt der Inhalt als fremde Eingabe: Typen,
+ * Wertebereiche und Mengen werden geprüft, die entpackte Größe ist begrenzt.
+ *
+ * Ältere Links aus dem Labor mit Windrad-Teil (Schlüssel g, w, wb, ws, wi, t)
+ * öffnen weiter: dieser Teil wird übergangen, der Flächenteil gilt.
+ */
+import type { CellRect } from './core/grid';
+import { FAMILIES, type Edit, type EditKind, type FamilyKey, type Params } from './core/model';
+import { defaultParams, MAX_AREA_KM2, type Scenario } from './state.svelte';
+
+export const SHARE_VERSION = '1';
+/** Grenzen für fremde Links */
+export const LIMITS = {
+	chars: 300_000,
+	bytes: 2_000_000,
+	edits: 300,
+	ringsPerPoly: 50,
+	pointsPerRing: 5_000,
+	pointsTotal: 150_000,
+	selected: 300,
+	festKeys: 200
+};
+
+type XY = [number, number];
+type Ring = XY[];
+type Poly = Ring[];
+
+/** Szenario, wie es geteilt wird */
+export type Shared = Scenario;
+
+// ---------------------------------------------------------------- Kodierung
+const encRing = (r: Ring): number[] => {
+	const out: number[] = [];
+	let px = 0;
+	let py = 0;
+	r.forEach(([x, y], i) => {
+		const ix = Math.round(x);
+		const iy = Math.round(y);
+		if (i === 0) out.push(ix, iy);
+		else out.push(ix - px, iy - py);
+		px = ix;
+		py = iy;
+	});
+	return out;
+};
+const decRing = (a: number[]): Ring => {
+	const r: Ring = [];
+	let x = 0;
+	let y = 0;
+	for (let i = 0; i + 1 < a.length; i += 2) {
+		x = i === 0 ? a[0] : x + a[i];
+		y = i === 0 ? a[1] : y + a[i + 1];
+		r.push([x, y]);
+	}
+	return r;
+};
+const encPoly = (p: Poly) => p.map(encRing);
+
+const KINDS: EditKind[] = ['add', 'remove', 'exclude', 'release'];
+
+export function compact(s: Shared): Record<string, unknown> {
+	const dp = defaultParams();
+	const p: Record<string, unknown> = {};
+	const ab = Object.fromEntries(Object.entries(s.params.abstand).filter(([, v]) => v !== null));
+	if (Object.keys(ab).length) p.ab = ab;
+	const fest = Object.keys(s.params.fest).filter((k) => s.params.fest[k] === false);
+	if (fest.length) p.ff = fest;
+	if (s.params.view !== dp.view) p.v = s.params.view;
+	for (const k of ['hoeheMax', 'hangMaxGrad', 'windMin'] as const) if (s.params[k] != null) p[k] = s.params[k];
+	const off = Object.entries(s.params.off ?? {}).filter(([, v]) => v).map(([k]) => k);
+	if (off.length) p.off = off;
+
+	const o: Record<string, unknown> = { a: [s.area.c0, s.area.r0, s.area.c1, s.area.r1] };
+	if (Object.keys(p).length) o.p = p;
+	if (s.edits.length)
+		o.e = s.edits.map((e) => {
+			const k = KINDS.indexOf(e.kind);
+			const extra = e.kind === 'add' || e.kind === 'remove' ? e.family : e.kind === 'exclude' ? (e.buffer_m ?? 0) : (e.fest ?? '');
+			return [k, extra, encPoly(e.rings)];
+		});
+	if (s.selectedPoints.length) o.s = s.selectedPoints.map(([x, y]) => [Math.round(x), Math.round(y)]);
+	if (s.quelle_sha256) o.q = s.quelle_sha256.slice(0, 16);
+	return o;
+}
+
+// ---------------------------------------------------------------- Bytes
+async function pipe(data: Uint8Array, t: CompressionStream | DecompressionStream, cap = Infinity): Promise<Uint8Array> {
+	const stream = new Blob([data as BlobPart]).stream().pipeThrough(t);
+	const reader = stream.getReader();
+	const parts: Uint8Array[] = [];
+	let n = 0;
+	for (;;) {
+		const { done, value } = await reader.read();
+		if (done) break;
+		n += value.byteLength;
+		if (n > cap) {
+			await reader.cancel();
+			throw new ShareError('Der Link ist zu groß.');
+		}
+		parts.push(value);
+	}
+	const out = new Uint8Array(n);
+	let o = 0;
+	for (const p of parts) {
+		out.set(p, o);
+		o += p.byteLength;
+	}
+	return out;
+}
+function b64url(b: Uint8Array): string {
+	let s = '';
+	for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
+	return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function unb64url(s: string): Uint8Array {
+	if (!/^[A-Za-z0-9_-]*$/.test(s)) throw new ShareError('Der Link enthält ungültige Zeichen.');
+	const bin = atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4));
+	const b = new Uint8Array(bin.length);
+	for (let i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i);
+	return b;
+}
+
+export class ShareError extends Error {}
+
+/** Payload für #s= */
+export async function encodeShare(s: Shared): Promise<string> {
+	const json = new TextEncoder().encode(JSON.stringify(compact(s)));
+	return `${SHARE_VERSION}.${b64url(await pipe(json, new CompressionStream('deflate-raw')))}`;
+}
+
+// ---------------------------------------------------------------- Prüfen
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const num = (v: unknown, lo: number, hi: number): number => {
+	if (typeof v !== 'number' || !Number.isFinite(v) || v < lo || v > hi) throw new ShareError('Ungültiger Zahlenwert im Link.');
+	return v;
+};
+const int = (v: unknown, lo: number, hi: number) => {
+	const n = num(v, lo, hi);
+	if (!Number.isInteger(n)) throw new ShareError('Ungültiger Zahlenwert im Link.');
+	return n;
+};
+const arr = (v: unknown, max: number, what: string): unknown[] => {
+	if (!Array.isArray(v)) throw new ShareError(`Ungültige Angabe (${what}).`);
+	if (v.length > max) throw new ShareError(`Zu viele Einträge (${what}).`);
+	return v;
+};
+const oneOf = <T extends string>(v: unknown, opts: readonly T[]): T => {
+	if (typeof v !== 'string' || !opts.includes(v as T)) throw new ShareError('Unbekannter Wert im Link.');
+	return v as T;
+};
+const COORD = 1e7; // EPSG:31287 liegt weit darunter
+const DELTA = 2e6;
+
+function readPoly(v: unknown, budget: { pts: number }): Poly {
+	return arr(v, LIMITS.ringsPerPoly, 'Ringe').map((r) => {
+		const a = arr(r, LIMITS.pointsPerRing * 2, 'Punkte');
+		if (a.length % 2 || a.length < 8) throw new ShareError('Ungültige Fläche im Link.');
+		a.forEach((x, i) => int(x, i < 2 ? -COORD : -DELTA, i < 2 ? COORD : DELTA));
+		budget.pts += a.length / 2;
+		if (budget.pts > LIMITS.pointsTotal) throw new ShareError('Zu viele Punkte im Link.');
+		return decRing(a as number[]);
+	});
+}
+
+/** Kompaktes JSON → geprüftes Szenario. pixelM für die Gebietsgröße. */
+export function expand(o: unknown, pixelM: number, maxKm2 = MAX_AREA_KM2): Shared {
+	if (!isObj(o)) throw new ShareError('Der Link enthält kein Szenario.');
+	const a = arr(o.a, 4, 'Gebiet').map((v) => int(v, 0, 1e6));
+	if (a.length !== 4 || a[2] <= a[0] || a[3] <= a[1]) throw new ShareError('Ungültiges Gebiet im Link.');
+	const area: CellRect = { c0: a[0], r0: a[1], c1: a[2], r1: a[3] };
+	const km2 = ((a[2] - a[0]) * (a[3] - a[1]) * pixelM * pixelM) / 1e6;
+	if (km2 > maxKm2 + 0.5) throw new ShareError(`Das Gebiet im Link ist größer als ${maxKm2} km².`);
+
+	const params: Params = defaultParams();
+	if (o.p !== undefined) {
+		if (!isObj(o.p)) throw new ShareError('Ungültige Einstellungen im Link.');
+		const p = o.p;
+		if (p.ab !== undefined) {
+			if (!isObj(p.ab)) throw new ShareError('Ungültige Abstände im Link.');
+			for (const [k, v] of Object.entries(p.ab)) params.abstand[oneOf(k, FAMILIES)] = num(v, 0, 10000);
+		}
+		if (p.ff !== undefined)
+			for (const k of arr(p.ff, LIMITS.festKeys, 'Kriterien')) {
+				if (typeof k !== 'string' || k.length > 64) throw new ShareError('Ungültiges Kriterium im Link.');
+				params.fest[k] = false;
+			}
+		if (p.v !== undefined) params.view = oneOf(p.v, ['analyse', 'diff'] as const);
+		if (p.hoeheMax !== undefined) params.hoeheMax = num(p.hoeheMax, 0, 5000);
+		if (p.hangMaxGrad !== undefined) params.hangMaxGrad = num(p.hangMaxGrad, 0, 90);
+		if (p.windMin !== undefined) params.windMin = num(p.windMin, 0, 2000);
+		if (p.off !== undefined) params.off = Object.fromEntries(arr(p.off, 10, 'Familien').map((k) => [oneOf(k, FAMILIES), true]));
+	}
+
+	const budget = { pts: 0 };
+	const newId = () => Math.random().toString(36).slice(2, 10);
+	const edits: Edit[] = (o.e === undefined ? [] : arr(o.e, LIMITS.edits, 'Änderungen')).map((ev) => {
+		const e = arr(ev, 3, 'Änderung');
+		const kind = KINDS[int(e[0], 0, 3)];
+		const out: Edit = { id: newId(), kind, rings: readPoly(e[2], budget) };
+		if (kind === 'add' || kind === 'remove') out.family = oneOf(e[1], FAMILIES) as FamilyKey;
+		else if (kind === 'exclude') out.buffer_m = num(e[1], 0, 10000);
+		else if (e[1] !== '') {
+			if (typeof e[1] !== 'string' || e[1].length > 64) throw new ShareError('Ungültiges Kriterium im Link.');
+			out.fest = e[1];
+		}
+		return out;
+	});
+
+	const pt = (v: unknown): XY => {
+		const q = arr(v, 3, 'Punkt');
+		return [int(q[0], -COORD, COORD), int(q[1], -COORD, COORD)];
+	};
+	const selectedPoints = (o.s === undefined ? [] : arr(o.s, LIMITS.selected, 'Flächenwahl')).map(pt);
+
+	// Windrad-Teil älterer Links (g, w, wb, ws, wi, t): bewusst übergangen.
+
+	let q = '';
+	if (o.q !== undefined) {
+		if (typeof o.q !== 'string' || !/^[0-9a-f]{0,64}$/.test(o.q)) throw new ShareError('Ungültiger Datenstand im Link.');
+		q = o.q;
+	}
+	return {
+		format: 'winddashboard-labor',
+		version: 1,
+		saved: '',
+		area,
+		edits,
+		params,
+		selected: [],
+		selectedPoints,
+		quelle_sha256: q
+	};
+}
+
+/** Payload aus #s= → geprüftes Szenario; wirft ShareError mit deutscher Meldung. */
+export async function decodeShare(payload: string, pixelM: number, maxKm2 = MAX_AREA_KM2): Promise<Shared> {
+	if (payload.length > LIMITS.chars) throw new ShareError('Der Link ist zu lang.');
+	const dot = payload.indexOf('.');
+	const ver = payload.slice(0, dot);
+	if (dot < 1 || ver !== SHARE_VERSION) throw new ShareError('Dieser Link stammt aus einer unbekannten Version des Labors.');
+	let json: unknown;
+	try {
+		const bytes = await pipe(unb64url(payload.slice(dot + 1)), new DecompressionStream('deflate-raw'), LIMITS.bytes);
+		json = JSON.parse(new TextDecoder().decode(bytes));
+	} catch (e) {
+		if (e instanceof ShareError) throw e;
+		throw new ShareError('Der Link ist beschädigt oder unvollständig.');
+	}
+	return expand(json, pixelM, maxKm2);
+}
+
+/** Datenstand passt? Link speichert nur den Anfang der Prüfsumme. */
+export const sameSource = (linkSha: string, metaSha: string) => !linkSha || !metaSha || metaSha.startsWith(linkSha);

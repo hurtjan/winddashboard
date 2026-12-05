@@ -12,7 +12,8 @@
 		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
 		"stage-data": "python3 scripts/stage_static_data.py",
 		"prebuild": "python3 scripts/stage_static_data.py",
-		"deploy": "npm run build && wrangler deploy"
+		"deploy": "npm run build && wrangler deploy",
+		"test": "vitest run"
 	},
 	"devDependencies": {
 		"@sveltejs/adapter-auto": "^7.0.1",
@@ -26,11 +27,14 @@
 		"tailwindcss": "^4.2.2",
 		"typescript": "^6.0.2",
 		"vite": "^8.0.7",
+		"vitest": "^5.1.2",
 		"wrangler": "^4.168.0"
 	},
 	"dependencies": {
 		"@deck.gl/mapbox": "^9.3.2",
 		"deck.gl": "^9.3.2",
-		"maplibre-gl": "^5.24.0"
+		"geotiff": "^3.0.5",
+		"maplibre-gl": "^5.24.0",
+		"proj4": "^2.23.0"
 	}
 }
