@@ -360,8 +360,7 @@
 			class="flex items-center gap-2 px-3 py-2 text-left transition-colors hover:bg-slate-50 border-b border-slate-100 w-full"
 			style="color: var(--blue-sky-ink); font-size: 12px;"
 		>
-			<span class="flex-1 font-semibold">Flächenlabor</span>
-			<span class="text-slate-500" style="font-size: 11px;">eigene Annahmen testen</span>
+			<span class="flex-1 font-semibold" title="Eigene Annahmen für ein Gebiet testen">Flächenlabor</span>
 			<span aria-hidden="true">→</span>
 		</button>
 	{/if}
