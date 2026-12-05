@@ -252,6 +252,11 @@ export class WindModel {
 		return Number.isFinite(v) ? v : Number.isFinite(a) ? a : 0;
 	}
 
+	/** Geländehöhe über Meer (100-m-Raster, bilinear), für Lärm und Schatten. */
+	heightAt(x: number, y: number): number {
+		return this.sample(this.H, x, y);
+	}
+
 	private cell25(x: number, y: number): number {
 		const [cx, cy] = this.area.toWin(x, y);
 		const c = Math.floor(cx);

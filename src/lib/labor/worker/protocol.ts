@@ -1,6 +1,6 @@
 import type { CellRect, LaborMeta } from '../core/grid';
 import type { ComputeResult, Edit, Params, PickSourceHit, Piece } from '../core/model';
-import type { OptimizeStep, Turbine, WindSettings, Evaluation, OptimizeProgress, WindInfo } from '../wind/types';
+import type { OptimizeStep, Turbine, WindSettings, Evaluation, OptimizeProgress, WindInfo, ImpactKind, ImpactField, ImpactAt, NoiseSettings, ShadowSettings } from '../wind/types';
 
 export type Request =
 	| { type: 'init'; job: number; tifUrl: string; metaUrl: string }
@@ -17,6 +17,10 @@ export type Request =
 	| { type: 'wind-layer'; job: number; mode: 'ms' | 'flh' }
 	/** Wind an einem Punkt (EPSG:31287) für die Anzeige unter der Maus */
 	| { type: 'wind-at'; job: number; x: number; y: number }
+	/** Lärm- bzw. Schattenfeld der eigenen Anlagen (nur Anzeige); neuere Aufträge brechen ältere ab */
+	| { type: 'impact-field'; job: number; kind: ImpactKind; turbines: Turbine[]; noise: NoiseSettings; shadow: ShadowSettings }
+	/** Wert und Beitrag je Anlage an einem Punkt (EPSG:31287), zur letzten Rechnung */
+	| { type: 'impact-at'; job: number; kind: ImpactKind; x: number; y: number }
 	| { type: 'cancel'; job: number };
 
 export interface PolygonOut {
@@ -39,6 +43,9 @@ export type Response =
 	| { type: 'wind-progress'; job: number; progress: OptimizeProgress }
 	| { type: 'wind-layer'; job: number; pieces: Piece[]; min: number; max: number }
 	| { type: 'wind-at'; job: number; ws: number | null; flh: number | null }
+	/** field = null: abgebrochen (neuerer Auftrag) */
+	| { type: 'impact-field'; job: number; field: ImpactField | null }
+	| { type: 'impact-at'; job: number; at: ImpactAt }
 	| { type: 'error'; job: number; message: string };
 
 /** Auftrag ohne Nummer (die vergibt der Client). */

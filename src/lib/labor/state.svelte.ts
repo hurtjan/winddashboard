@@ -5,7 +5,7 @@
  */
 import type { CellRect } from './core/grid';
 import type { Edit, FamilyKey, Params } from './core/model';
-import type { Turbine, WindSettings } from './wind/types';
+import { DEFAULT_NOISE, DEFAULT_SHADOW, type Turbine, type WindSettings } from './wind/types';
 
 export type Stage = 'select' | 'area' | 'wind';
 
@@ -49,7 +49,9 @@ export function defaultWindSettings(): WindSettings {
 		method: 'starts_abkuehlen',
 		existingMode: 'alle',
 		ignoredExisting: [],
-		seed: 1
+		seed: 1,
+		noise: { ...DEFAULT_NOISE },
+		shadow: { ...DEFAULT_SHADOW }
 	};
 }
 

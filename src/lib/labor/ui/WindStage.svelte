@@ -16,6 +16,8 @@
 	import { VectorTile } from '@mapbox/vector-tile';
 	import Pbf from 'pbf';
 	import EconomyPanel from './EconomyPanel.svelte';
+	import NoisePanel from './NoisePanel.svelte';
+	import ShadowPanel from './ShadowPanel.svelte';
 	import { EIGEN_RGBA, swatch } from './palette';
 	import { laborFile, WIND_FILES } from '../data';
 	import { processRose, roseSpacingWeights, requiredDistance } from '../wind/spacing';
@@ -52,6 +54,13 @@
 	let tmode = $state<TMode>('auswahl');
 	/** Schmal: Reiter und Höhe des Sheets, Windrose auf der Karte zugeklappt, Kartenauswahl-Details */
 	let wTab = $state('anlagen');
+	/** Desktop: Reiter der rechten Leiste (Ergebnis, Lärm, Schatten) */
+	let rTab = $state<'ergebnis' | 'laerm' | 'schatten'>('ergebnis');
+	/** Offener Lärm-/Schatten-Reiter (Ebene nur dann sichtbar) */
+	const impactTab = $derived.by(() => {
+		const t = device.narrow ? wTab : wRight ? rTab : '';
+		return t === 'laerm' || t === 'schatten' ? t : null;
+	});
 	let wLevel = $state<Level>(device.short ? 'min' : 'half');
 	let roseOpen = $state(false);
 	/** Desktop: Leisten ein- oder ausgeklappt */
@@ -86,7 +95,7 @@
 	/** Bild der zulässigen Fläche setzen; bei eingeschalteter Windkarte bleibt es verborgen (nur Umriss). */
 	async function setWindPieces(pieces: Parameters<typeof L.setPieces>[2]) {
 		await L.setPieces(map, 'labor-wind', pieces);
-		if (windMode !== 'aus') L.setPiecesVisible(map, 'labor-wind', false);
+		if (windMode !== 'aus' || impactTab) L.setPiecesVisible(map, 'labor-wind', false);
 	}
 
 	/** Aktueller Modus (nach await neu lesen) */
@@ -98,7 +107,7 @@
 		if (m === 'aus') {
 			L.removePieces(map, 'labor-gwa');
 			L.setOutline(map, 'labor-gwa-outline', [], '#000');
-			L.setPiecesVisible(map, 'labor-wind', true);
+			L.setPiecesVisible(map, 'labor-wind', !impactTab);
 			windLegend = null;
 			return;
 		}
@@ -305,8 +314,17 @@
 	}
 
 	$effect(() => {
-		JSON.stringify(st.wind);
+		// Lärm/Schatten sind nur Anzeige: deren Einstellungen lösen keine neue Ertragsrechnung aus
+		const { noise: _n, shadow: _s, ...rest } = st.wind;
+		JSON.stringify(rest);
 		if (!optimizing) evaluate();
+	});
+
+	// Lärm-/Schattenfeld ersetzt die Potenzialfläche, solange der Reiter offen ist
+	$effect(() => {
+		const open = !!impactTab;
+		if (!info) return;
+		L.setPiecesVisible(map, 'labor-wind', !open && windMode === 'aus');
 	});
 
 	// --- Karte: Windräder --------------------------------------------------
@@ -1509,7 +1527,7 @@
 {/snippet}
 
 {#if device.narrow}
-	<Sheet tabs={[['anlagen', 'Windräder'], ['regeln', 'Regeln'], ['ergebnis', 'Ergebnis']]} bind:tab={wTab} bind:level={wLevel}>
+	<Sheet tabs={[['anlagen', 'Windräder'], ['regeln', 'Regeln'], ['ergebnis', 'Ergebnis'], ['laerm', 'Lärm'], ['schatten', 'Schatten']]} bind:tab={wTab} bind:level={wLevel}>
 		{#snippet summary()}
 			<span class="sum1">
 				{#if ev}<b>{ev.count} {ev.count === 1 ? 'Windrad' : 'Windräder'}</b> · {fmt(ev.netGWh, 1)} GWh{#if optimizing}<br /><small>{optPhase}</small>{/if}{:else}{status || 'Lade …'}{/if}
@@ -1540,6 +1558,10 @@
 				{@render secRose()}
 				{@render secEco()}
 			{/if}
+		{:else if wTab === 'laerm'}
+			{#if info}<NoisePanel {map} {client} turbines={st.turbines} noise={st.wind.noise} onChange={(n) => (st.wind.noise = n)} paused={optimizing} />{/if}
+		{:else if wTab === 'schatten'}
+			{#if info}<ShadowPanel {map} {client} turbines={st.turbines} shadow={st.wind.shadow} onChange={(v) => (st.wind.shadow = v)} paused={optimizing} />{/if}
 		{:else if ev}
 			{@render secSumme()}
 			{@render secTabelle()}
@@ -1571,8 +1593,19 @@
 		{#if wRight}
 			<aside class="right">
 				<button class="fold rfold" onclick={() => (wRight = false)} title="Leiste einklappen" aria-label="Ergebnis einklappen">›</button>
-				{@render secSumme()}
-				{@render secTabelle()}
+				<div class="rtabs" role="tablist" aria-label="Rechte Leiste">
+					{#each [['ergebnis', 'Ergebnis'], ['laerm', 'Lärm'], ['schatten', 'Schatten']] as [k, l] (k)}
+						<button role="tab" aria-selected={rTab === k} class:on={rTab === k} onclick={() => (rTab = k as typeof rTab)}>{l}</button>
+					{/each}
+				</div>
+				{#if rTab === 'laerm'}
+					<NoisePanel {map} {client} turbines={st.turbines} noise={st.wind.noise} onChange={(n) => (st.wind.noise = n)} paused={optimizing} />
+				{:else if rTab === 'schatten'}
+					<ShadowPanel {map} {client} turbines={st.turbines} shadow={st.wind.shadow} onChange={(v) => (st.wind.shadow = v)} paused={optimizing} />
+				{:else}
+					{@render secSumme()}
+					{@render secTabelle()}
+				{/if}
 			</aside>
 		{:else}
 			<button class="reopen right" onclick={() => (wRight = true)} aria-label="Ergebnis ausklappen">‹ {ev.count} {ev.count === 1 ? 'Windrad' : 'Windräder'} · {fmt(ev.netGWh, 1)} GWh</button>
@@ -1664,6 +1697,25 @@
 		font-size: 15px;
 		line-height: 1.2;
 		color: #64748b;
+	}
+	.rtabs {
+		display: flex;
+		gap: 0.25rem;
+		padding: 0.5rem 2.6rem 0.1rem 0.8rem;
+	}
+	.rtabs button {
+		border: 1px solid #c5c9d6;
+		background: #fff;
+		border-radius: 9999px;
+		padding: 0.2rem 0.6rem;
+		font-size: 0.76rem;
+		cursor: pointer;
+		color: #374151;
+	}
+	.rtabs button.on {
+		background: var(--blue-dark, #1e3689);
+		border-color: var(--blue-dark, #1e3689);
+		color: #fff;
 	}
 	.rfold {
 		position: absolute;

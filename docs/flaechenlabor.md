@@ -428,3 +428,5 @@ Typprüfung: `npx svelte-check --tsconfig ./tsconfig.json --threshold error`.
   PRs.
 - **Vorschau** (Entwurf, öffentlich):
   https://hurtjan.github.io/iqopi-wk-test/flaechenlabor-pr/
+- **Lärm und Schatten** im Windradlabor (Feld je Zelle, nur Anzeige):
+  siehe [windradlabor-laerm-schatten.md](windradlabor-laerm-schatten.md).

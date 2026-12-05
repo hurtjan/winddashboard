@@ -9,6 +9,7 @@ import { bandSkala } from '../core/scaled';
 import type { LaborMeta, CellRect } from '../core/grid';
 import { AreaModel, type Edit, type Params } from '../core/model';
 import { WindModel, ECONOMY_PRESETS } from '../wind/windmodel';
+import { ImpactModel } from '../wind/impact/field';
 import type { Request, Response } from './protocol';
 
 let meta: LaborMeta | null = null;
@@ -16,6 +17,9 @@ let tiff: GeoTIFF | null = null;
 let model: AreaModel | null = null;
 let wind: WindModel | null = null;
 let latestJob = 0;
+let impact: ImpactModel | null = null;
+/** eigener Zähler für Lärm/Schatten, damit sie die Optimierung nicht abbrechen */
+let latestImpact = 0;
 
 const post = (msg: Response, transfer: Transferable[] = []) =>
 	(self as unknown as DedicatedWorkerGlobalScope).postMessage(msg, transfer);
@@ -110,6 +114,7 @@ self.onmessage = async (ev: MessageEvent<Request>) => {
 				const t1 = performance.now();
 				model = new AreaModel(meta!, { win: msg.win, area: msg.area, quellen, fest, land, referenz, hoehe, hang, pd });
 				wind = null;
+				impact = null;
 				post({ type: 'loaded', job: msg.job, ms: t1 - t0, cells: (msg.win.c1 - msg.win.c0) * (msg.win.r1 - msg.win.r0) });
 				break;
 			}
@@ -147,6 +152,10 @@ self.onmessage = async (ev: MessageEvent<Request>) => {
 			case 'wind-init': {
 				if (!model) throw new Error('kein Gebiet');
 				wind = await WindModel.create(model, msg.ids, msg);
+				{
+					const w = wind;
+					impact = new ImpactModel(model, (x, y) => w.heightAt(x, y));
+				}
 				const info = wind.info(msg.settings);
 				post({ type: 'wind-ready', job: msg.job, info }, info.pieces.map((p) => p.rgba.buffer));
 				break;
@@ -188,8 +197,32 @@ self.onmessage = async (ev: MessageEvent<Request>) => {
 				post({ type: 'wind-at', job: msg.job, ws: r?.ws ?? null, flh: r?.flh ?? null });
 				break;
 			}
+			case 'impact-field': {
+				latestImpact = Math.max(latestImpact, msg.job);
+				if (!impact) {
+					post({ type: 'impact-field', job: msg.job, field: null });
+					return;
+				}
+				const job = msg.job;
+				const ctl = { aborted: () => job < latestImpact, tick };
+				await tick(); // neuere Aufträge zuerst sehen
+				const f =
+					job < latestImpact
+						? null
+						: msg.kind === 'laerm'
+							? await impact.noise(msg.turbines, msg.noise, ctl)
+							: await impact.shadow(msg.turbines, msg.shadow, ctl);
+				post({ type: 'impact-field', job, field: f }, f ? f.pieces.map((p) => p.rgba.buffer) : []);
+				break;
+			}
+			case 'impact-at': {
+				const at = impact?.at(msg.kind, msg.x, msg.y) ?? { kind: msg.kind, value: null, parts: [] };
+				post({ type: 'impact-at', job: msg.job, at });
+				break;
+			}
 			case 'cancel': {
 				latestJob = Math.max(latestJob, msg.job);
+				latestImpact = Math.max(latestImpact, msg.job);
 				break;
 			}
 		}

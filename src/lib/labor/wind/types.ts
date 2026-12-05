@@ -82,6 +82,61 @@ export interface WindSettings {
 	 */
 	spacingRule?: 'rose' | 'ellipse' | 'rechteck';
 	seed: number;
+	/** Reiter „Lärm“ (nur Anzeige, wirkt nicht auf die Platzierung) */
+	noise?: NoiseSettings;
+	/** Reiter „Schatten“ (nur Anzeige) */
+	shadow?: ShadowSettings;
+}
+
+export interface NoiseSettings {
+	/** Wind in Nabenhöhe (m/s) für die Schallleistung; 10 = Volllast (107,8 dB(A)) */
+	ws: number;
+	/** Sicherheitszuschlag +2 dB */
+	zuschlag: boolean;
+	/** Geländeabschirmung (Umweg über Geländekanten) */
+	gelaende: boolean;
+	/** Pegel der Windräder oder Zusatz zum Hintergrund (braucht Hintergrunddaten) */
+	anzeige: 'pegel' | 'zusatz';
+}
+
+export const DEFAULT_NOISE: NoiseSettings = { ws: 10, zuschlag: true, gelaende: false, anzeige: 'pegel' };
+export const DEFAULT_SHADOW: ShadowSettings = { anzeige: 'stunden' };
+
+export interface ShadowSettings {
+	/** Stunden im Jahr oder längster Tag (min/Tag) */
+	anzeige: 'stunden' | 'minTag';
+}
+
+export type ImpactKind = 'laerm' | 'schatten';
+
+export interface ImpactStats {
+	ms: number;
+	/** Zellgröße (m) und Zahl der Zellen */
+	cs: number;
+	cells: number;
+	/** Höchstwert im Feld (dB bzw. h/Jahr bzw. min/Tag) */
+	max: number;
+	/** Fläche über den Isolinienwerten (km²) */
+	areaKm2: { level: number; km2: number }[];
+	note?: string;
+}
+
+export interface ImpactField {
+	kind: ImpactKind;
+	pieces: { corners: [number, number][]; width: number; height: number; rgba: Uint8ClampedArray }[];
+	/** Isolinien in WGS84 (lon, lat) */
+	lines: { level: number; label: string; coords: [number, number][][] }[];
+	stats: ImpactStats;
+}
+
+export interface ImpactAt {
+	kind: ImpactKind;
+	/** Lärm: dB(A); Schatten: h/Jahr */
+	value: number | null;
+	/** Schatten: max. min/Tag */
+	value2?: number | null;
+	/** Beitrag je Anlage (Lärm dB(A), Schatten h/Jahr), absteigend */
+	parts: { id: string; v: number }[];
 }
 
 export interface TurbineResult {

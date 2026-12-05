@@ -10,7 +10,7 @@
  */
 import type { CellRect } from './core/grid';
 import { FAMILIES, type Edit, type EditKind, type FamilyKey, type Params } from './core/model';
-import type { Turbine, WindSettings } from './wind/types';
+import { DEFAULT_NOISE, DEFAULT_SHADOW, type Turbine, type WindSettings } from './wind/types';
 import { defaultParams, defaultWindSettings, MAX_AREA_KM2, type Scenario } from './state.svelte';
 
 export const SHARE_VERSION = '1';
@@ -274,6 +274,21 @@ export function expand(o: unknown, pixelM: number, maxKm2 = MAX_AREA_KM2): Share
 			else if (WIND_BOOL.includes(k)) {
 				if (typeof v !== 'boolean') throw new ShareError('Ungültiger Wert im Link.');
 				w[k] = v;
+			} else if (k === 'noise') {
+				// Lärm-Reiter (seit 12/2026); fehlt in älteren Links → Vorgaben
+				if (!isObj(v)) throw new ShareError('Ungültige Lärmeinstellungen im Link.');
+				const n = { ...DEFAULT_NOISE };
+				if (v.ws !== undefined) n.ws = num(v.ws, 3, 10);
+				for (const b of ['zuschlag', 'gelaende'] as const)
+					if (v[b] !== undefined) {
+						if (typeof v[b] !== 'boolean') throw new ShareError('Ungültiger Wert im Link.');
+						n[b] = v[b] as boolean;
+					}
+				if (v.anzeige !== undefined) n.anzeige = oneOf(v.anzeige, ['pegel', 'zusatz'] as const);
+				wind.noise = n;
+			} else if (k === 'shadow') {
+				if (!isObj(v)) throw new ShareError('Ungültige Schatteneinstellungen im Link.');
+				wind.shadow = { anzeige: v.anzeige === undefined ? DEFAULT_SHADOW.anzeige : oneOf(v.anzeige, ['stunden', 'minTag'] as const) };
 			} else if (k === 'economy') {
 				if (v === null) wind.economy = null;
 				else {

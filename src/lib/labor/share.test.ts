@@ -89,6 +89,18 @@ describe('share', () => {
 		expect(compact(s)).toEqual({ a: [20800, 5000, 21400, 5600] });
 	});
 
+	it('Lärm- und Schatteneinstellungen: Rundreise, alte Links bekommen Vorgaben', async () => {
+		const s = sample();
+		s.wind = { ...s.wind, noise: { ws: 8, zuschlag: false, gelaende: true, anzeige: 'pegel' }, shadow: { anzeige: 'minTag' } };
+		const d = await decodeShare(await encodeShare(s), 25);
+		expect(d.wind.noise).toEqual({ ws: 8, zuschlag: false, gelaende: true, anzeige: 'pegel' });
+		expect(d.wind.shadow).toEqual({ anzeige: 'minTag' });
+		const old = expand({ a: [20800, 5000, 21400, 5600], g: 'w', s: [[1, 2]], w: { spacingAlong: 6 } }, 25);
+		expect(old.wind.noise).toEqual(defaultWindSettings().noise);
+		expect(old.wind.shadow).toEqual(defaultWindSettings().shadow);
+		expect(() => expand({ a: [20800, 5000, 21400, 5600], w: { noise: { ws: 99 } } }, 25)).toThrow();
+	});
+
 	it('ohne Windräder', async () => {
 		const d = await decodeShare(await encodeShare(sample(), false), 25);
 		expect(d.turbines).toEqual([]);
