@@ -43,7 +43,7 @@ async function readWindow(win: CellRect, file: GeoTIFF | null = tiff): Promise<U
 	});
 }
 
-/** Weitere Dateien des Produkts (Zusatz, Übergangsdateien), relativ zur JSON. */
+/** Zusatzdateien des Produkts (`zusatz`), relativ zur JSON. */
 let metaBase = '';
 const files = new Map<string, Promise<GeoTIFF>>();
 const openFile = (name: string) => {
