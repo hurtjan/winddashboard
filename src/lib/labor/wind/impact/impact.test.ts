@@ -1,29 +1,66 @@
 import { describe, expect, it } from 'vitest';
-import { barrierDz, detour, levelOne, lwaAt, noiseField, cellX, cellY, type FieldGrid } from './noise';
-import { sunPosition, sunTable, type SunTable } from './sun';
+import {
+	barrierDz,
+	barrierExtra,
+	detour,
+	energySum,
+	levelBands,
+	levelOne,
+	lwaAt,
+	noiseField,
+	shieldGrid,
+	spectralFactor,
+	cellX,
+	cellY,
+	REF_SPECTRUM,
+	RECEIVER_H,
+	type FieldGrid
+} from './noise';
+import { refraction, sunPosition, sunTable, type SunTable } from './sun';
 import { shadowAt, shadowField } from './shadow';
 import { isolines } from './contour';
-import { ImpactModel, DEFAULT_NOISE } from './field';
+import { ImpactModel, DEFAULT_NOISE, DEFAULT_SHADOW } from './field';
+import { existingKey } from '../types';
 
 const RAD = Math.PI / 180;
 
-describe('Lärm gegen Handrechnung', () => {
-	it('eine Anlage, 1000 m, Nabe 150 m, Empfänger 4 m', () => {
-		// d = √(1000² + 146²) = 1010,60 m
-		// L = 107,8 − 20·lg 1010,60 − 11 − 0,002·1010,60 = 107,8 − 60,092 − 11 − 2,021 = 34,687 dB(A)
-		const d = Math.hypot(1000, 146);
-		expect(d).toBeCloseTo(1010.6, 1);
-		expect(levelOne(107.8, d)).toBeCloseTo(34.687, 2);
+describe('Lärm (Interimsverfahren) gegen Handrechnung', () => {
+	// Eine Anlage, L_WA 107,8 dB(A), Nabe 150 m, Empfänger 5 m → Δh = 145 m.
+	// L_j = L_WA + ΔL_j − (20·lg d + 11) − α_j·d/1000 + 3   (A_gr = −3 dB)
+	// ΔL_j (LAI-Referenzspektrum, 63 Hz … 4 kHz): −20,3 −11,9 −7,7 −5,5 −6,0 −8,0 −12,0 dB
+	// α_j (ISO 9613-2 Tab. 2, 10 °C, 70 %):      0,1 0,4 1,0 1,9 3,7 9,7 32,8 dB/km
+	it('500 m: d = 520,60 m, A_div = 65,330 dB, Oktaven und Summe 43,65 dB(A)', () => {
+		const d = Math.hypot(500, 145);
+		expect(d).toBeCloseTo(520.6, 2);
+		expect(20 * Math.log10(d) + 11).toBeCloseTo(65.33, 2);
+		const b = levelBands(107.8, d);
+		[25.12, 33.36, 37.25, 38.98, 37.54, 32.42, 16.39].forEach((v, j) => expect(b[j]).toBeCloseTo(v, 1));
+		expect(energySum(b)).toBeCloseTo(43.651, 2);
+		expect(levelOne(107.8, d)).toBeCloseTo(43.651, 2);
+		// bisher (Einzahl α = 0,002 dB/m, ohne Boden, 4 m): 41,42 dB(A) → +2,2 dB
+	});
+	it('1000 m: d = 1010,46 m, A_div = 71,090 dB, Summe 36,76 dB(A)', () => {
+		const d = Math.hypot(1000, 145);
+		expect(d).toBeCloseTo(1010.46, 2);
+		expect(20 * Math.log10(d) + 11).toBeCloseTo(71.09, 2);
+		const b = levelBands(107.8, d);
+		[19.31, 27.41, 31.0, 32.29, 29.97, 21.91, -5.43].forEach((v, j) => expect(b[j]).toBeCloseTo(v, 1));
+		expect(levelOne(107.8, d)).toBeCloseTo(36.755, 2);
+		// bisher 34,69 dB(A) → +2,1 dB
+	});
+	it('Referenzspektrum summiert sich zu ≈ 0 dB; spectralFactor(0) = Summe', () => {
+		expect(10 * Math.log10(REF_SPECTRUM.reduce((a, x) => a + 10 ** (x / 10), 0))).toBeCloseTo(0, 1);
+		expect(spectralFactor(0)).toBeCloseTo(REF_SPECTRUM.reduce((a, x) => a + 10 ** (x / 10), 0), 9);
 	});
 	it('Feld: zwei gleiche Anlagen gleich weit → +3,01 dB; Zelle wie Handrechnung', () => {
 		const g: FieldGrid = { x0: -2000, y0: 2000, cs: 25, w: 160, h: 160 };
-		const zr = new Float32Array(g.w * g.h).fill(4);
+		const zr = new Float32Array(g.w * g.h).fill(RECEIVER_H);
+		expect(RECEIVER_H).toBe(5);
 		const c = 120, r = 80; // Zellmitte x = 1012,5, y = −12,5
 		const x = cellX(g, c), y = cellY(g, r);
 		const one = noiseField(g, zr, [{ x: 0, y: 0, z: 150, lw: 107.8 }]);
-		const hand = levelOne(107.8, Math.hypot(x, y, 146));
+		const hand = levelOne(107.8, Math.hypot(x, y, 145));
 		expect(one[r * g.w + c]).toBeCloseTo(hand, 3);
-		// zweite Anlage gespiegelt (gleicher Abstand zu dieser Zelle)
 		const two = noiseField(g, zr, [
 			{ x: 0, y: 0, z: 150, lw: 107.8 },
 			{ x: 2 * x, y: 2 * y, z: 150, lw: 107.8 }
@@ -37,45 +74,76 @@ describe('Lärm gegen Handrechnung', () => {
 		expect(lwaAt(10)).toBe(107.8);
 		expect(lwaAt(14)).toBe(107.8);
 	});
-	it('Geländeabschirmung: Umweg und D_z', () => {
+	it('Geländeabschirmung: Umweg, D_z je Oktave, A_gr + A_bar = D_z', () => {
 		const flat = () => 0;
-		expect(detour(flat, 0, 0, 150, 1000, 0, 4)).toBeLessThan(0);
-		// Wand 200 m hoch bei x = 500: Sichtlinie dort 77 m → h = 123 m
+		expect(detour(flat, 0, 0, 150, 1000, 0, 5)).toBeLessThan(0);
+		// Wand 200 m hoch bei x = 500: Sichtlinie dort 77,5 m → h = 122,5 m
 		const wall = (x: number) => (Math.abs(x - 500) < 5 ? 200 : 0);
-		const z = detour(wall, 0, 0, 150, 1000, 0, 4, 10);
-		const h = 200 - (150 + (4 - 150) * 0.5);
+		const z = detour(wall, 0, 0, 150, 1000, 0, 5, 10);
+		const h = 200 - (150 + (5 - 150) * 0.5);
 		expect(z).toBeCloseTo(2 * Math.hypot(500, h) - 1000, 0);
-		expect(barrierDz(0.1)).toBeCloseTo(10 * Math.log10(3 + 2 / 0.68), 6);
-		expect(barrierDz(z)).toBe(20);
-		expect(barrierDz(-1)).toBe(0);
+		// 500 Hz (j = 3), z = 0,1 m: 10·lg(3 + 20·0,1·500/340)
+		expect(barrierDz(0.1, 3)).toBeCloseTo(10 * Math.log10(3 + (2 * 500) / 340), 6);
+		expect(barrierExtra(0.1, 3)).toBeCloseTo(barrierDz(0.1, 3) + 3, 6);
+		expect(barrierDz(z, 0)).toBe(20);
+		expect(barrierDz(-1, 0)).toBe(0);
+		// hinter der Wand alle Oktaven ≥ 20 dB + 3 dB leiser
+		const d = Math.hypot(1000, 145);
+		expect(levelOne(107.8, d) - levelOne(107.8, d, z)).toBeCloseTo(23, 1);
+	});
+	it('Feld mit Abschirm-Gitter: freie Sicht unverändert, hinter Kante leiser', () => {
+		const g: FieldGrid = { x0: -2000, y0: 2000, cs: 25, w: 160, h: 160 };
+		const zr = new Float32Array(g.w * g.h).fill(RECEIVER_H);
+		const src = [{ x: 0, y: 0, z: 150, lw: 107.8 }];
+		const ridge = (x: number) => (x > 600 && x < 700 ? 300 : 0);
+		const sh = shieldGrid(g, zr, src[0], ridge);
+		const free = noiseField(g, zr, src);
+		const L = noiseField(g, zr, src, { shield: [sh] });
+		const at = (x: number, y: number) => Math.floor((g.y0 - y) / g.cs) * g.w + Math.floor((x - g.x0) / g.cs);
+		expect(L[at(-1000, 0)]).toBeCloseTo(free[at(-1000, 0)], 4);
+		expect(free[at(1200, 0)] - L[at(1200, 0)]).toBeGreaterThan(15);
 	});
 });
 
 describe('Sonnenstand (NOAA) gegen Referenzwerte', () => {
-	it('NREL-SPA-Beispiel (Reda & Andreas 2004): Golden CO, 17.10.2003 12:30:30 MST', () => {
-		// Referenz: Zenit 50,11162°, Azimut 194,34024° (topozentrisch, mit Refraktion bei 820 mbar/11 °C).
-		// NOAA rechnet geozentrisch mit Standard-Refraktion: Unterschied < 0,01°, Toleranz 0,03°.
+	it('NREL-SPA-Beispiel: Golden CO, 17.10.2003 12:30:30 MST (= 19:30:30 UTC)', () => {
+		// Quelle: Reda & Andreas, NREL/TP-560-34302 (2008), Tab. A5.1; Werte wie in
+		// pvlib-python tests/test_spa.py übernommen: topozentr. Zenit 50,11162°,
+		// Azimut 194,340241°, geozentr. Deklination −9,31434°, Zeitgleichung 14,64 min.
+		// SPA rechnet topozentrisch mit Refraktion bei 820 mbar / 11 °C, NOAA geozentrisch
+		// mit Standard-Refraktion: erwartet ≈ 0,003° Unterschied (NOAA ≈ 1′ genau).
 		const p = sunPosition(Date.UTC(2003, 9, 17, 19, 30, 30), 39.742476, -105.1786);
-		expect(Math.abs(90 - p.elevation - 50.11162)).toBeLessThan(0.03);
-		expect(Math.abs(p.azimuth - 194.34024)).toBeLessThan(0.03);
+		expect(Math.abs(90 - p.elevation - 50.11162)).toBeLessThan(0.01);
+		expect(Math.abs(p.azimuth - 194.340241)).toBeLessThan(0.01);
+		expect(Math.abs(p.declination + 9.31434)).toBeLessThan(0.005);
+		expect(Math.abs(p.eqTime - 14.64)).toBeLessThan(0.02);
 	});
-	it('Deklination zu Tagundnachtgleiche und Sonnenwenden 2026', () => {
-		// Zeitpunkte (UTC) aus den Jahrbüchern: 20.3. 14:46, 21.6. 08:24, 21.12. 20:50;
-		// Schiefe der Ekliptik 2026 ≈ 23,436°. Deklination ändert sich um höchstens 0,4°/Tag,
-		// Toleranz 0,02° deckt Rundung der Zeitpunkte und die NOAA-Genauigkeit.
-		expect(Math.abs(sunPosition(Date.UTC(2026, 2, 20, 14, 46), 48, 16).declination)).toBeLessThan(0.02);
-		expect(sunPosition(Date.UTC(2026, 5, 21, 8, 24), 48, 16).declination).toBeCloseTo(23.436, 1);
-		expect(Math.abs(sunPosition(Date.UTC(2026, 5, 21, 8, 24), 48, 16).declination - 23.436)).toBeLessThan(0.02);
-		expect(Math.abs(sunPosition(Date.UTC(2026, 11, 21, 20, 50), 48, 16).declination + 23.436)).toBeLessThan(0.02);
-	});
-	it('Zeitgleichung: Extremwerte +16,4 min (Anfang Nov.) und −14,2 min (Mitte Feb.)', () => {
-		const eot = (m: number, d: number) => sunPosition(Date.UTC(2026, m, d, 12), 48, 16).eqTime;
-		expect(Math.abs(eot(10, 3) - 16.4)).toBeLessThan(0.2);
-		expect(Math.abs(eot(1, 11) + 14.2)).toBeLessThan(0.2);
+	// Quelle: U.S. Naval Observatory, Astronomical Applications API
+	// (aa.usno.navy.mil/api/celnav, Ort 48° N 16° O, abgerufen 05.12.2026): Deklination,
+	// GHA, Hc (geozentrische Höhe ohne Refraktion) und Zn (Azimut ab Nord).
+	// Zeitgleichung aus GHA: EoT = 4·(GHA − 15·(UT − 12 h)) min.
+	// Jahreszeiten 2026 (aa.usno.navy.mil/api/seasons): 20.3. 14:46, 21.6. 08:24 UTC.
+	const USNO: [string, number, number, number, number, number][] = [
+		// UTC, dec, GHA, Hc, Zn, Stunde UT
+		['2026-06-21T08:24:00Z', 23.437933, 305.553751, 50.932886, 115.151141, 8.4],
+		['2026-03-20T14:46:00Z', 0.00014, 39.649273, 22.182847, 243.073906, 14 + 46 / 60],
+		['2026-02-11T12:00:00Z', -13.927251, 356.456181, 27.084548, 193.599773, 12],
+		['2026-11-03T12:00:00Z', -15.150984, 4.111638, 24.346794, 201.364286, 12],
+		['2026-07-01T05:00:00Z', 23.104613, 254.040602, 16.980994, 74.095336, 5],
+		['2026-12-21T11:00:00Z', -23.436762, 345.488874, 18.550711, 181.440898, 11]
+	];
+	it.each(USNO)('USNO %s: Deklination ±0,003°, Höhe/Azimut ±0,02°, Zeitgleichung ±0,1 min', (t, dec, gha, hc, zn, ut) => {
+		const p = sunPosition(Date.parse(t), 48, 16);
+		expect(Math.abs(p.declination - dec)).toBeLessThan(0.003);
+		const geom = p.elevation - refraction(p.elevation);
+		expect(Math.abs(geom - hc)).toBeLessThan(0.02);
+		expect(Math.abs(p.azimuth - zn)).toBeLessThan(0.02);
+		let eot = 4 * (gha - 15 * (ut - 12));
+		eot = ((eot + 720) % 1440 + 1440) % 1440 - 720;
+		expect(Math.abs(p.eqTime - eot)).toBeLessThan(0.1);
 	});
 	it('Wien, Mittag zur Tagundnachtgleiche: Höhe ≈ 90° − Breite, Azimut 180°', () => {
 		const lat = 48.2, lon = 16.37;
-		// wahrer Mittag ≈ 12:00 − 4·lon − EoT(−7,5 min) → 11:02 UTC
 		let best = { el: -90, az: 0 };
 		for (let m = 10 * 60; m < 12 * 60; m++) {
 			const p = sunPosition(Date.UTC(2026, 2, 20) + m * 60000, lat, lon);
@@ -175,6 +243,110 @@ describe('Schatten', () => {
 		expect(at(0, 300)).toBeGreaterThan(0);
 		expect(at(0, -300)).toBe(0);
 	});
+
+	it('Sichtprüfung: Hügel zwischen Zelle und Rotor verdeckt die Sonne', async () => {
+		// Sonne im Süden 10° hoch, Schatten nördlich ≈ 148/tan 10° = 839 m.
+		// Ein 120 m hoher Rücken bei y = 300 … 400 m: der Strahl von y ≈ 840 m zur
+		// Sonne liegt dort bei 2 + (840 − 400)·tan 10° ≈ 80 m → verdeckt.
+		const sun = oneStep(180, 10);
+		const zg = new Float32Array(g.w * g.h);
+		for (let r = 0; r < g.h; r++) {
+			const y = cellY(g, r);
+			if (y > 300 && y < 400) for (let c = 0; c < g.w; c++) zg[r * g.w + c] = 120;
+		}
+		const src = [{ x: 0, y: 0, z: 150 }];
+		const free = (await shadowField(g, zg, src, sun, { visibility: false }))!;
+		const vis = (await shadowField(g, zg, src, sun))!;
+		// (weiter nördlich sieht der Strahl wieder über den Rücken)
+		const near = (st: Uint32Array) => hits(st).filter(([, y]) => y > 700 && y < 900).length;
+		expect(near(free.steps)).toBeGreaterThan(20);
+		expect(near(vis.steps)).toBe(0);
+		// Punktrechnung mit demselben Gelände gleich dem Feld
+		const terr = (x: number, y: number) => {
+			const c = Math.floor((x - g.x0) / g.cs), r = Math.floor((g.y0 - y) / g.cs);
+			return c < 0 || r < 0 || c >= g.w || r >= g.h ? -Infinity : zg[r * g.w + c];
+		};
+		for (let i = 0; i < vis.steps.length; i += 53) {
+			const p = shadowAt(cellX(g, i % g.w), cellY(g, Math.floor(i / g.w)), zg[i], src, sun, { terrain: terr, cs: g.cs });
+			expect(vis.steps[i]).toBe(p.steps);
+		}
+	});
+
+	it('Jahr, hügelig: Feld mit Sichtprüfung gleich der Punktrechnung', async () => {
+		const sun = sunTable(47.5, 14, 2026);
+		const gg: FieldGrid = { x0: -2000, y0: 2000, cs: 50, w: 80, h: 80 };
+		const z = new Float32Array(gg.w * gg.h);
+		for (let i = 0; i < z.length; i++) z[i] = 80 * Math.sin(cellX(gg, i % gg.w) / 300) * Math.cos(cellY(gg, Math.floor(i / gg.w)) / 400);
+		const terr = (x: number, y: number) => {
+			const c = Math.floor((x - gg.x0) / gg.cs), r = Math.floor((gg.y0 - y) / gg.cs);
+			return c < 0 || r < 0 || c >= gg.w || r >= gg.h ? -Infinity : z[r * gg.w + c];
+		};
+		const src = [{ x: 0, y: 0, z: 150 }];
+		const r = (await shadowField(gg, z, src, sun))!;
+		const r0 = (await shadowField(gg, z, src, sun, { visibility: false }))!;
+		let less = 0;
+		for (let i = 0; i < r.steps.length; i += 7) {
+			const p = shadowAt(cellX(gg, i % gg.w), cellY(gg, Math.floor(i / gg.w)), z[i], src, sun, { terrain: terr, cs: gg.cs });
+			expect(r.steps[i]).toBe(p.steps);
+			expect(r.steps[i]).toBeLessThanOrEqual(r0.steps[i]);
+			if (r.steps[i] < r0.steps[i]) less++;
+		}
+		expect(less).toBeGreaterThan(0);
+	});
+
+	it('Bestand: eigener Rotorradius, getrennt gezählt', () => {
+		const sun = sunTable(47.5, 14, 2026);
+		const src = [
+			{ x: 0, y: 0, z: 150 },
+			{ x: 600, y: 0, z: 100, R: 45, ex: true }
+		];
+		const p = shadowAt(600, 250, 0, src, sun);
+		expect(p.exSteps).toBeGreaterThan(0);
+		expect(p.steps).toBe(Math.max(p.steps, p.exSteps, p.ownSteps));
+		expect(p.steps).toBeLessThanOrEqual(p.exSteps + p.ownSteps);
+		// kleinerer Rotor → weniger Schatten als mit R = 86 m
+		const big = shadowAt(600, 250, 0, [{ ...src[1], R: 86 }], sun);
+		expect(big.steps).toBeGreaterThan(p.exSteps);
+	});
+});
+
+describe('Bestandsanlagen im ImpactModel', () => {
+	const area = { meta: { origin: [0, 0] as [number, number], pixel_m: 25 }, data: { area: { c0: 0, r0: 0, c1: 160, r1: 160 } } };
+	const flat = () => 200;
+	const own = [{ id: 'a', x: 2000, y: -2000, locked: true }];
+	const exPos: [number, number] = [3000, -2000];
+
+	it('Lärm: Bestand eingerechnet (Vorgabe), getrennt im Tooltip; ignoriert/abgeschaltet/aus wirkt', async () => {
+		const m = new ImpactModel(area, flat);
+		m.existing = [exPos, [90000, 90000]]; // zweite weit weg → nicht eingerechnet
+		const r = (await m.noise(own, DEFAULT_NOISE))!;
+		expect(r.stats.exN).toBe(1);
+		const at = m.at('laerm', 2500, -2000);
+		const hOwn = levelOne(107.8 + 2, Math.hypot(500, 145));
+		const hEx = levelOne(104, Math.hypot(500, 95));
+		expect(at.own!).toBeCloseTo(hOwn, 3);
+		expect(at.ex!).toBeCloseTo(hEx, 3);
+		expect(at.value!).toBeCloseTo(energySum([hOwn, hEx]), 3);
+		expect(at.parts.map((p) => p.id)).toEqual(['a']);
+		await m.noise(own, DEFAULT_NOISE, {}, { mode: 'alle', ignored: [existingKey(...exPos)] });
+		expect(m.at('laerm', 2500, -2000).value!).toBeCloseTo(hOwn, 3);
+		await m.noise(own, DEFAULT_NOISE, {}, { mode: 'keine', ignored: [] });
+		expect(m.at('laerm', 2500, -2000).exN).toBe(0);
+		const off = (await m.noise(own, { ...DEFAULT_NOISE, bestand: false }))!;
+		expect(off.stats.exN).toBe(0);
+	});
+
+	it('Schatten: Bestand nur mit Schalter', async () => {
+		const m = new ImpactModel(area, flat);
+		m.existing = [exPos];
+		const a = (await m.shadow(own, DEFAULT_SHADOW))!;
+		expect(a.stats.exN).toBe(0);
+		const b = (await m.shadow(own, { ...DEFAULT_SHADOW, bestand: true }))!;
+		expect(b.stats.exN).toBe(1);
+		expect(b.stats.areaKm2[0].km2).toBeGreaterThan(a.stats.areaKm2[0].km2);
+		const at = m.at('schatten', 3000, -1750);
+		expect(at.ex!).toBeGreaterThan(0);
+	});
 });
 
 describe('Isolinien', () => {
@@ -216,17 +388,17 @@ describe('Laufzeit', () => {
 		expect(at.parts[0].id).toBe('t0');
 	});
 
-	it('Schatten für 20 Anlagen ≈ 1 s (50-m-Raster; Budget im Test 4 s wegen paralleler Tests)', async () => {
+	it('Schatten für 20 Anlagen, 25 m, mit Sichtprüfung ≈ 4,5 s in hügeligem Gelände (ohne 2,3 s; Budget 10 s wegen paralleler Tests)', async () => {
 		const m = new ImpactModel(area, terrain);
 		const t0 = performance.now();
 		m.sunTable();
 		const tSun = performance.now() - t0;
 		const r = (await m.shadow(turbines, { anzeige: 'stunden' }))!;
 		console.log(`Sonne: ${tSun.toFixed(0)} ms; Schatten: ${r.stats.cells} Zellen à ${r.stats.cs} m, ${r.stats.ms.toFixed(0)} ms, max ${r.stats.max.toFixed(0)} h`);
-		expect(r.stats.ms).toBeLessThan(4000);
+		expect(r.stats.ms).toBeLessThan(10000);
 		expect(r.stats.max).toBeGreaterThan(30);
 		// Umschalten auf min/Tag ohne neue Rechnung
 		const r2 = (await m.shadow(turbines, { anzeige: 'minTag' }))!;
 		expect(r2.stats.ms).toBeLessThan(200);
-	});
+	}, 30000);
 });

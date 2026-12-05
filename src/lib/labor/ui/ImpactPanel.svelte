@@ -9,7 +9,7 @@
 	import type { Map as MlMap, MapMouseEvent } from 'maplibre-gl';
 	import { toLambert } from '../core/grid';
 	import type { LaborClient } from '../worker/client';
-	import type { ImpactAt, ImpactKind, ImpactStats, NoiseSettings, ShadowSettings, Turbine } from '../wind/types';
+	import type { ExistingSel, ImpactAt, ImpactKind, ImpactStats, NoiseSettings, ShadowSettings, Turbine } from '../wind/types';
 	import { hideImpact, showImpact } from './impactLayer';
 
 	let {
@@ -19,6 +19,7 @@
 		turbines,
 		noise,
 		shadow,
+		existing,
 		paused = false,
 		classes,
 		unit,
@@ -30,6 +31,8 @@
 		turbines: Turbine[];
 		noise: NoiseSettings;
 		shadow: ShadowSettings;
+		/** geltende Bestandsanlagen (wie bei Abstand und Nachlauf) */
+		existing: ExistingSel;
 		/** z. B. während der Optimierung: nicht rechnen */
 		paused?: boolean;
 		/** Legende: Farbe und Beschriftung je Klasse */
@@ -48,6 +51,7 @@
 
 	const own = $derived(turbines.filter((t) => !t.existing));
 	const num = $derived(new Map(turbines.map((t, i) => [t.id, i + 1])));
+	const unitOf = (k: ImpactKind) => (k === 'laerm' ? 'dB' : 'h');
 	const fmt = (v: number, d = 1) => v.toLocaleString('de-AT', { minimumFractionDigits: d, maximumFractionDigits: d });
 
 	async function run() {
@@ -67,7 +71,8 @@
 					kind,
 					turbines: $state.snapshot(own) as Turbine[],
 					noise: $state.snapshot(noise) as NoiseSettings,
-					shadow: $state.snapshot(shadow) as ShadowSettings
+					shadow: $state.snapshot(shadow) as ShadowSettings,
+					existing: $state.snapshot(existing) as ExistingSel
 				},
 				'impact-field'
 			);
@@ -88,7 +93,7 @@
 
 	// Neu rechnen bei Änderungen an Anlagen oder Einstellungen (entprellt 150 ms)
 	$effect(() => {
-		const key = JSON.stringify([own.map((t) => [Math.round(t.x), Math.round(t.y)]), noise, shadow]);
+		const key = JSON.stringify([own.map((t) => [Math.round(t.x), Math.round(t.y)]), noise, shadow, existing]);
 		if (paused) return;
 		void key;
 		if (timer) clearTimeout(timer);
@@ -143,7 +148,7 @@
 	{:else if error}
 		<span class="warn">Fehler: {error}</span>
 	{:else if stats}
-		{own.length} {own.length === 1 ? 'Windrad' : 'Windräder'} · Raster {stats.cs} m · {fmt(stats.ms / 1000, 2)} s · höchstens {fmt(stats.max, kind === 'laerm' ? 1 : 0)} {unit}
+		{own.length} {own.length === 1 ? 'Windrad' : 'Windräder'}{stats.exN ? ` + ${stats.exN} Bestand` : ''} · Raster {stats.cs} m · {fmt(stats.ms / 1000, 2)} s · höchstens {fmt(stats.max, kind === 'laerm' ? 1 : 0)} {unit}
 	{/if}
 </div>
 {#if stats?.note}<p class="small warn">{stats.note}</p>{/if}
@@ -166,9 +171,16 @@
 {#if tip}
 	<div class="tip" style:left="{tip.x + 14}px" style:top="{tip.y + 14}px">
 		{#if tip.at.kind === 'laerm'}
-			<b>{fmt(tip.at.value ?? 0)} dB(A)</b>
+			<b>{fmt(tip.at.value ?? 0)} dB(A)</b>{tip.at.exN ? ' gesamt' : ''}
 		{:else}
-			<b>{fmt(tip.at.value ?? 0)} h/Jahr</b> · max. {fmt(tip.at.value2 ?? 0, 0)} min/Tag
+			<b>{fmt(tip.at.value ?? 0)} h/Jahr</b>{tip.at.exN ? ' gesamt' : ''} · max. {fmt(tip.at.value2 ?? 0, 0)} min/Tag
+		{/if}
+		{#if tip.at.exN}
+			<div class="part">
+				eigene {tip.at.own != null && tip.at.own > 0 ? fmt(tip.at.own) : '–'} {unitOf(tip.at.kind)} · Bestand ({tip.at.exN}) {tip.at.ex != null && tip.at.ex > 0
+					? fmt(tip.at.ex)
+					: '–'} {unitOf(tip.at.kind)}
+			</div>
 		{/if}
 		{#each tip.at.parts.slice(0, 5) as p (p.id)}
 			<div class="part">#{num.get(p.id) ?? '?'} {fmt(p.v, tip.at.kind === 'laerm' ? 1 : 1)} {tip.at.kind === 'laerm' ? 'dB' : 'h'}</div>

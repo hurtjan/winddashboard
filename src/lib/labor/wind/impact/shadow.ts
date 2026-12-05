@@ -16,6 +16,13 @@
  * Geländebereich der Anlage (min/max im Umkreis) und dem lokalen min/max
  * (Fenster ±(R + Zelle)) entlang der Achse ergibt sich ein Rechteck
  * u ∈ [u0, u1], |v| < R; nur dessen Zellen werden exakt geprüft (jede einmal).
+ *
+ * Sichtprüfung (Vorgabe an): Ein Treffer zählt nur, wenn der Strahl
+ * Empfänger → Sonne zwischen Empfänger und Rotor nicht im Gelände verläuft.
+ * Abgetastet alle `VIS_STEP` m (Auflösung des Geländes `H`, 100 m) bis
+ * eine Zelle vor dem Rotor; Gelände = Zellwert des Rechengitters (bilinear
+ * aus `H`). Abgetastet wird nur, bis der Strahl über dem höchsten Gelände
+ * im Umkreis der Anlage liegt (liegt schon der Empfänger darüber, gar nicht).
  */
 import type { SunTable } from './sun';
 import type { FieldGrid } from './noise';
@@ -23,12 +30,18 @@ import type { FieldGrid } from './noise';
 export const SHADOW_R = 86; // m, halber Rotordurchmesser V172
 export const SHADOW_RANGE = 2000; // m
 export const SHADOW_RECV_H = 2; // m über Grund
+/** Abtastschritt der Sichtprüfung (m), wie die Auflösung von H */
+export const VIS_STEP = 100;
 
 export interface ShadowSource {
 	x: number;
 	y: number;
 	/** Nabe über Meer */
 	z: number;
+	/** Rotorradius (m), Vorgabe SHADOW_R */
+	R?: number;
+	/** Bestandsanlage (nur für die getrennte Anzeige) */
+	ex?: boolean;
 }
 
 export interface ShadowOpts {
@@ -39,6 +52,8 @@ export interface ShadowOpts {
 	tick?: () => Promise<void>;
 	/** Schritte zwischen zwei tick()-Aufrufen */
 	chunk?: number;
+	/** Sichtprüfung durch Gelände (Vorgabe an) */
+	visibility?: boolean;
 }
 
 export interface ShadowResult {
@@ -54,7 +69,8 @@ export interface ShadowResult {
  * Gibt null zurück, wenn abgebrochen.
  */
 export async function shadowField(g: FieldGrid, zg: Float32Array, src: ShadowSource[], sun: SunTable, o: ShadowOpts = {}): Promise<ShadowResult | null> {
-	const R = o.R ?? SHADOW_R;
+	const R0 = o.R ?? SHADOW_R;
+	const vis = o.visibility ?? true;
 	const range = o.rangeM ?? SHADOW_RANGE;
 	const recvH = o.recvH ?? SHADOW_RECV_H;
 	const chunk = o.chunk ?? 2000;
@@ -65,10 +81,10 @@ export async function shadowField(g: FieldGrid, zg: Float32Array, src: ShadowSou
 	const dayCnt = new Uint16Array(n);
 	const dayOf = new Int16Array(n).fill(-1);
 	const last = new Int32Array(n).fill(-1);
-	const R2 = R * R;
 	const range2 = range * range;
+	const Rmax = src.reduce((a, s) => Math.max(a, s.R ?? R0), R0);
 	// lokales Gelände-Min/Max im Fenster ±(R + cs)
-	const kw = Math.ceil(R / cs) + 1;
+	const kw = Math.ceil(Rmax / cs) + 1;
 	const [zLo, zHi] = localMinMax(zg, w, h, kw);
 	// Geländebereich je Anlage im Umkreis
 	const tLo: number[] = [], tHi: number[] = [];
@@ -90,6 +106,24 @@ export async function shadowField(g: FieldGrid, zg: Float32Array, src: ShadowSou
 		const r = Math.floor((g.y0 - y) / cs);
 		return c < 0 || r < 0 || c >= w || r >= h ? -1 : r * w + c;
 	};
+	const zAt = (x: number, y: number) => {
+		const i = cellOf(x, y);
+		return i < 0 ? -Infinity : zg[i];
+	};
+	// Sichtprüfung schneller: Geländemaximum im Fenster ±(1,5·VIS_STEP + Zelle).
+	// Je Abschnitt aus 4 Abtastpunkten erst gegen dieses Maximum prüfen; nur wenn der
+	// Strahl dort nicht sicher darüber liegt, die 4 Punkte einzeln (Ergebnis wie blocked()).
+	const zMax = vis ? localMinMax(zg, w, h, Math.ceil((1.5 * VIS_STEP) / cs) + 2)[1] : zg;
+	const blockedFast = (x: number, y: number, z: number, dx: number, dy: number, tanh: number, len: number, top: number) => {
+		const end = Math.min(len, (top - z) / tanh);
+		for (let s0 = 0; s0 + VIS_STEP < end; s0 += 4 * VIS_STEP) {
+			const m = s0 + 2.5 * VIS_STEP;
+			const i = cellOf(x + dx * m, y + dy * m);
+			if (i >= 0 && zMax[i] <= z + (s0 + VIS_STEP) * tanh) continue;
+			for (let s = s0 + VIS_STEP; s <= s0 + 4 * VIS_STEP && s < end; s += VIS_STEP) if (zAt(x + dx * s, y + dy * s) > z + s * tanh) return true;
+		}
+		return false;
+	};
 	for (let k = 0; k < sun.n; k++) {
 		if (o.tick && k % chunk === chunk - 1) {
 			await o.tick();
@@ -101,10 +135,12 @@ export async function shadowField(g: FieldGrid, zg: Float32Array, src: ShadowSou
 		const ux = -sx / ch, uy = -sy / ch; // horizontal weg von der Sonne
 		const vx = -uy, vy = ux; // quer
 		const tanh = sz / ch;
-		const vert = R / ch;
 		const day = sun.day[k];
 		for (let t = 0; t < src.length; t++) {
 			const s = src[t];
+			const R = s.R ?? R0;
+			const R2 = R * R;
+			const vert = R / ch;
 			// grob aus dem Geländebereich der Anlage
 			let ua = Math.max(-range, (s.z - tHi[t] - vert) / tanh);
 			let ub = Math.min(range, (s.z - tLo[t] + vert) / tanh);
@@ -160,6 +196,8 @@ export async function shadowField(g: FieldGrid, zg: Float32Array, src: ShadowSou
 					const tt = wx * sx + wy * sy + wz * sz;
 					if (tt <= 0) continue;
 					if (h2 + wz * wz - tt * tt >= R2) continue;
+					const zc = zg[j] + recvH;
+					if (vis && zc < tHi[t] - recvH && blockedFast(s.x - wx, s.y - wy, zc, sx / ch, sy / ch, tanh, tt * ch - cs, tHi[t] - recvH)) continue;
 					last[j] = k;
 					steps[j]++;
 					if (dayOf[j] !== day) {
@@ -174,6 +212,27 @@ export async function shadowField(g: FieldGrid, zg: Float32Array, src: ShadowSou
 	}
 	for (let j = 0; j < n; j++) if (dayCnt[j] > maxDay[j]) maxDay[j] = dayCnt[j];
 	return { steps, maxDay, stepMin: sun.stepMin };
+}
+
+/**
+ * Liegt der Strahl ab (x, y, z) in Richtung (dx, dy) (horizontal, Einheitsvektor),
+ * Steigung tanh, bis zur horizontalen Länge len irgendwo unter dem Gelände?
+ */
+export function blocked(
+	x: number,
+	y: number,
+	z: number,
+	dx: number,
+	dy: number,
+	tanh: number,
+	len: number,
+	terrain: (x: number, y: number) => number,
+	top = Infinity
+): boolean {
+	// über top (höchstes Gelände im Umkreis) kann nichts mehr verdecken
+	const end = Math.min(len, (top - z) / tanh);
+	for (let s = VIS_STEP; s < end; s += VIS_STEP) if (terrain(x + dx * s, y + dy * s) > z + s * tanh) return true;
+	return false;
 }
 
 /** Gleitendes Minimum und Maximum im Quadrat ±k Zellen (getrennt nach Zeilen/Spalten). */
@@ -206,29 +265,45 @@ function localMinMax(z: Float32Array, w: number, h: number, k: number): [Float32
 
 /**
  * Schatten an einem Punkt (exakt, alle Schritte × Anlagen): Schritte im Jahr,
- * höchste Schritte an einem Tag, Schritte je Anlage.
+ * höchste Schritte an einem Tag, Schritte je Anlage, Schritte mit Schatten
+ * einer Bestandsanlage. terrain: Gelände für die Sichtprüfung (ohne = keine).
  */
-export function shadowAt(x: number, y: number, zGround: number, src: ShadowSource[], sun: SunTable, o: ShadowOpts = {}) {
-	const R2 = (o.R ?? SHADOW_R) ** 2;
+export function shadowAt(
+	x: number,
+	y: number,
+	zGround: number,
+	src: ShadowSource[],
+	sun: SunTable,
+	o: ShadowOpts & { terrain?: (x: number, y: number) => number; cs?: number } = {}
+) {
+	const R0 = o.R ?? SHADOW_R;
 	const range2 = (o.rangeM ?? SHADOW_RANGE) ** 2;
 	const pz = zGround + (o.recvH ?? SHADOW_RECV_H);
 	const per = new Array(src.length).fill(0);
 	const near = src.map((s) => (s.x - x) ** 2 + (s.y - y) ** 2 <= range2);
-	let total = 0, maxDay = 0, cur = 0, curDay = -1;
+	const vis = (o.visibility ?? true) && o.terrain;
+	let total = 0, exSteps = 0, ownSteps = 0, maxDay = 0, cur = 0, curDay = -1;
 	for (let k = 0; k < sun.n; k++) {
-		let hit = false;
+		let hit = false, hitEx = false, hitOwn = false;
+		const sx = sun.sx[k], sy = sun.sy[k], sz = sun.sz[k];
+		const ch = Math.hypot(sx, sy);
 		for (let t = 0; t < src.length; t++) {
 			if (!near[t]) continue;
 			const s = src[t];
 			const wx = s.x - x, wy = s.y - y, wz = s.z - pz;
-			const tt = wx * sun.sx[k] + wy * sun.sy[k] + wz * sun.sz[k];
+			const tt = wx * sx + wy * sy + wz * sz;
 			if (tt <= 0) continue;
-			if (wx * wx + wy * wy + wz * wz - tt * tt >= R2) continue;
+			if (wx * wx + wy * wy + wz * wz - tt * tt >= (s.R ?? R0) ** 2) continue;
+			if (vis && ch > 1e-6 && blocked(x, y, pz, sx / ch, sy / ch, sz / ch, tt * ch - (o.cs ?? 25), o.terrain!)) continue;
 			per[t]++;
 			hit = true;
+			if (s.ex) hitEx = true;
+			else hitOwn = true;
 		}
 		if (!hit) continue;
 		total++;
+		if (hitEx) exSteps++;
+		if (hitOwn) ownSteps++;
 		if (sun.day[k] !== curDay) {
 			curDay = sun.day[k];
 			cur = 0;
@@ -236,5 +311,5 @@ export function shadowAt(x: number, y: number, zGround: number, src: ShadowSourc
 		cur++;
 		if (cur > maxDay) maxDay = cur;
 	}
-	return { steps: total, maxDaySteps: maxDay, perTurbine: per as number[] };
+	return { steps: total, exSteps, ownSteps, maxDaySteps: maxDay, perTurbine: per as number[] };
 }

@@ -4,21 +4,22 @@
  * wirkt nicht auf Platzierung und Optimierung.
  */
 import { toLonLat, toLambert } from '../../core/grid';
-import type { Turbine, NoiseSettings, ShadowSettings, ImpactField, ImpactAt } from '../types';
+import { existingKey, type Turbine, type NoiseSettings, type ShadowSettings, type ImpactField, type ImpactAt, type ExistingSel } from '../types';
 import { TURBINE } from '../turbine';
 import {
 	cellX,
 	cellY,
 	detour,
-	barrierDz,
 	levelOne,
 	lwaAt,
 	noiseField,
-	shieldField,
+	shieldGrid,
 	RECEIVER_H,
 	NOISE_DMAX,
+	SHIELD_DMAX,
 	type FieldGrid,
-	type NoiseSource
+	type NoiseSource,
+	type ShieldGrid
 } from './noise';
 import { shadowAt, shadowField, SHADOW_RANGE, SHADOW_R, type ShadowSource, type ShadowResult } from './shadow';
 import { sunTable, type SunTable } from './sun';
@@ -33,6 +34,15 @@ export const NOISE_LEVELS = [35, 40, 45];
 export const SHADOW_LEVELS_H = [10, 30, 60];
 export const SHADOW_LEVELS_MIN = [30];
 export const ZUSCHLAG_DB = 2;
+/**
+ * Ersatzwerte für Bestandsanlagen aus OSM (Typ unbekannt): typische Anlage
+ * der Jahre 2005–2016 im Osten Österreichs (2–3 MW, z. B. E-82, V90, SWT-2.3:
+ * Nabe 80–138 m, Rotor 82–101 m, L_WA bei Nennleistung etwa 102–105 dB(A)).
+ * Gewählt: L_WA 104 dB(A) (oberes Mittel, ohne Zuschlag), Nabe 100 m,
+ * Rotor 90 m. Spektrum wie für die eigenen Anlagen (LAI-Referenzspektrum).
+ */
+export const EXISTING = { lwa: 104, hubM: 100, rotorM: 90 };
+const ALL_EXISTING: ExistingSel = { mode: 'alle', ignored: [] };
 
 export { DEFAULT_NOISE, DEFAULT_SHADOW } from '../types';
 
@@ -94,8 +104,10 @@ export class ImpactModel {
 	private sun: SunTable | null = null;
 	private fieldCache = new Map<string, ImpactField>();
 	/** zuletzt gerechnete Anlagen und Einstellungen (für die Anzeige unter der Maus) */
-	private lastNoise: { turbines: Turbine[]; s: NoiseSettings } | null = null;
-	private lastShadow: { turbines: Turbine[] } | null = null;
+	private lastNoise: { turbines: Turbine[]; s: NoiseSettings; sel: ExistingSel } | null = null;
+	private lastShadow: { turbines: Turbine[]; s: ShadowSettings; sel: ExistingSel } | null = null;
+	/** Bestandsanlagen (OSM) im Umkreis des Gebiets, EPSG:31287 */
+	existing: [number, number][] = [];
 	/** letztes Schattenergebnis vor der Anzeige (Umschalten h/Jahr ↔ min/Tag ohne neue Rechnung) */
 	private rawShadow: { key: string; r: ShadowResult } | null = null;
 	/** Hintergrund L95 (dB) je Punkt, sobald es Daten gibt (Schnittstelle, noch ohne Datei) */
@@ -154,36 +166,59 @@ export class ImpactModel {
 		return turbines.filter((t) => !t.existing);
 	}
 
-	noiseSources(turbines: Turbine[], s: NoiseSettings): NoiseSource[] {
+	/**
+	 * Geltende Bestandsanlagen (wie bei Abstand und Nachlauf: alle außer den
+	 * einzeln ignorierten, oder keine), soweit näher als reach am Feldgitter.
+	 */
+	existingIn(sel: ExistingSel, reach: number): [number, number][] {
+		if (sel.mode === 'keine') return [];
+		const ign = new Set(sel.ignored);
+		const g = this.grid(NOISE_CELL);
+		const x1 = g.x0 + g.w * g.cs, y1 = g.y0 - g.h * g.cs;
+		return this.existing.filter(([x, y]) => {
+			if (ign.has(existingKey(x, y))) return false;
+			const dx = Math.max(g.x0 - x, 0, x - x1), dy = Math.max(y1 - y, 0, y - g.y0);
+			return Math.hypot(dx, dy) <= reach;
+		});
+	}
+
+	noiseSources(turbines: Turbine[], s: NoiseSettings, sel: ExistingSel = ALL_EXISTING): NoiseSource[] {
 		const lw = lwaAt(s.ws) + (s.zuschlag ? ZUSCHLAG_DB : 0);
-		return this.own(turbines).map((t) => ({ x: t.x, y: t.y, z: this.terrain(t.x, t.y) + TURBINE.hubM, lw }));
+		const own = this.own(turbines).map((t) => ({ x: t.x, y: t.y, z: this.terrain(t.x, t.y) + TURBINE.hubM, lw }));
+		if (s.bestand === false) return own;
+		const ex = this.existingIn(sel, NOISE_DMAX).map(([x, y]) => ({ x, y, z: this.terrain(x, y) + EXISTING.hubM, lw: EXISTING.lwa, ex: true }));
+		return [...own, ...ex];
 	}
 
-	shadowSources(turbines: Turbine[]): ShadowSource[] {
-		return this.own(turbines).map((t) => ({ x: t.x, y: t.y, z: this.terrain(t.x, t.y) + TURBINE.hubM }));
+	shadowSources(turbines: Turbine[], s: ShadowSettings = { anzeige: 'stunden' }, sel: ExistingSel = ALL_EXISTING): ShadowSource[] {
+		const own = this.own(turbines).map((t) => ({ x: t.x, y: t.y, z: this.terrain(t.x, t.y) + TURBINE.hubM }));
+		if (!s.bestand) return own;
+		const ex = this.existingIn(sel, SHADOW_RANGE).map(([x, y]) => ({ x, y, z: this.terrain(x, y) + EXISTING.hubM, R: EXISTING.rotorM / 2, ex: true }));
+		return [...own, ...ex];
 	}
 
-	private key(kind: string, turbines: Turbine[], s: unknown) {
-		return `${kind}|${JSON.stringify(s)}|${this.own(turbines)
+	private key(kind: string, turbines: Turbine[], s: unknown, sel?: ExistingSel) {
+		return `${kind}|${JSON.stringify(s)}|${sel ? `${sel.mode}:${[...sel.ignored].sort().join(',')}` : ''}|${this.own(turbines)
 			.map((t) => `${Math.round(t.x)},${Math.round(t.y)}`)
 			.join(';')}`;
 	}
 
-	async noise(turbines: Turbine[], s: NoiseSettings, ctl: Ctl = {}): Promise<ImpactField | null> {
-		const key = this.key('laerm', turbines, s);
-		this.lastNoise = { turbines, s };
+	async noise(turbines: Turbine[], s: NoiseSettings, ctl: Ctl = {}, sel: ExistingSel = ALL_EXISTING): Promise<ImpactField | null> {
+		const key = this.key('laerm', turbines, s, sel);
+		this.lastNoise = { turbines, s, sel };
 		const hit = this.fieldCache.get(key);
 		if (hit) return clone(hit);
 		const t0 = performance.now();
 		const { g, z } = this.ground(NOISE_CELL);
 		const zr = new Float32Array(z.length);
 		for (let i = 0; i < z.length; i++) zr[i] = z[i] + RECEIVER_H;
-		const src = this.noiseSources(turbines, s);
-		let shield: (Float32Array | null)[] | undefined;
+		const src = this.noiseSources(turbines, s, sel);
+		const exN = src.filter((so) => so.ex).length;
+		let shield: (ShieldGrid | null)[] | undefined;
 		if (s.gelaende) {
 			shield = [];
 			for (const so of src) {
-				shield.push(shieldField(g, zr, so, this.terrain));
+				shield.push(shieldGrid(g, zr, so, this.terrain));
 				if (ctl.tick) {
 					await ctl.tick();
 					if (ctl.aborted?.()) return null;
@@ -218,7 +253,8 @@ export class ImpactModel {
 				cells: g.w * g.h,
 				max: Number.isFinite(max) ? max : 0,
 				areaKm2: NOISE_LEVELS.map((lv) => ({ level: lv, km2: countAbove(L, lv) * (g.cs * g.cs) / 1e6 })),
-				note
+				note,
+				exN
 			}
 		};
 		this.fieldCache.set(key, res);
@@ -226,17 +262,18 @@ export class ImpactModel {
 		return clone(res);
 	}
 
-	async shadow(turbines: Turbine[], s: ShadowSettings, ctl: Ctl = {}): Promise<ImpactField | null> {
-		const key = this.key('schatten', turbines, s);
-		this.lastShadow = { turbines };
+	async shadow(turbines: Turbine[], s: ShadowSettings, ctl: Ctl = {}, sel: ExistingSel = ALL_EXISTING): Promise<ImpactField | null> {
+		const key = this.key('schatten', turbines, s, sel);
+		this.lastShadow = { turbines, s, sel };
 		const hit = this.fieldCache.get(key);
 		if (hit) return clone(hit);
 		const t0 = performance.now();
 		const sun = this.sunTable();
 		const cs = this.own(turbines).length <= SHADOW_MAX_25 ? 25 : 50;
 		const { g, z } = this.ground(cs);
-		const src = this.shadowSources(turbines);
-		const rawKey = this.key('schatten-roh', turbines, cs);
+		const src = this.shadowSources(turbines, s, sel);
+		const exN = src.filter((so) => so.ex).length;
+		const rawKey = this.key('schatten-roh', turbines, [cs, !!s.bestand], s.bestand ? sel : undefined);
 		let r = this.rawShadow?.key === rawKey ? this.rawShadow.r : null;
 		if (!r) {
 			r = await shadowField(g, z, src, sun, { aborted: ctl.aborted, tick: ctl.tick });
@@ -262,7 +299,8 @@ export class ImpactModel {
 				cs,
 				cells: g.w * g.h,
 				max,
-				areaKm2: levels.map((lv) => ({ level: lv, km2: countAbove(v, lv) * (cs * cs) / 1e6 }))
+				areaKm2: levels.map((lv) => ({ level: lv, km2: countAbove(v, lv) * (cs * cs) / 1e6 })),
+				exN
 			}
 		};
 		this.fieldCache.set(key, res);
@@ -270,45 +308,62 @@ export class ImpactModel {
 		return clone(res);
 	}
 
-	/** Wert am Punkt und Beitrag je Anlage (exakt am Punkt gerechnet) */
+	/** Wert am Punkt, Beitrag je eigener Anlage und Bestand zusammen (exakt am Punkt gerechnet) */
 	at(kind: 'laerm' | 'schatten', x: number, y: number): ImpactAt {
-		const own = (ts: Turbine[]) => this.own(ts);
 		const g = this.grid(NOISE_CELL);
 		const inside = x >= g.x0 && x <= g.x0 + g.w * g.cs && y <= g.y0 && y >= g.y0 - g.h * g.cs;
 		if (!inside) return { kind, value: null, parts: [] };
 		const zg = this.terrain(x, y);
 		if (kind === 'laerm') {
 			if (!this.lastNoise) return { kind, value: null, parts: [] };
-			const { turbines, s } = this.lastNoise;
-			const ts = own(turbines);
-			const src = this.noiseSources(turbines, s);
+			const { turbines, s, sel } = this.lastNoise;
+			const ts = this.own(turbines);
+			const src = this.noiseSources(turbines, s, sel);
 			const zr = zg + RECEIVER_H;
-			const parts = src
-				.map((so, i) => {
-					const d = Math.hypot(so.x - x, so.y - y, so.z - zr);
-					if (Math.hypot(so.x - x, so.y - y) > NOISE_DMAX) return { id: ts[i].id, v: -Infinity };
-					let l = levelOne(so.lw, Math.max(d, 1));
-					if (s.gelaende) l -= barrierDz(detour(this.terrain, so.x, so.y, so.z, x, y, zr));
-					return { id: ts[i].id, v: l };
-				})
-				.filter((p) => Number.isFinite(p.v));
-			const E = parts.reduce((a, p) => a + 10 ** (p.v / 10), 0);
-			let value: number | null = E > 0 ? 10 * Math.log10(E) : null;
+			let eOwn = 0, eEx = 0, exN = 0;
+			const parts: { id: string; v: number }[] = [];
+			src.forEach((so, i) => {
+				const h = Math.hypot(so.x - x, so.y - y);
+				if (h > NOISE_DMAX) return;
+				const d = Math.max(Math.hypot(h, so.z - zr), 1);
+				const z = s.gelaende && h <= SHIELD_DMAX ? detour(this.terrain, so.x, so.y, so.z, x, y, zr, 100) : -1;
+				const l = levelOne(so.lw, d, z);
+				if (so.ex) {
+					eEx += 10 ** (l / 10);
+					exN++;
+				} else {
+					eOwn += 10 ** (l / 10);
+					parts.push({ id: ts[i].id, v: l });
+				}
+			});
+			const db = (e: number) => (e > 0 ? 10 * Math.log10(e) : null);
+			let value = db(eOwn + eEx);
 			if (value != null && s.anzeige === 'zusatz' && this.background) {
 				const b = this.background(x, y);
 				value = b == null ? null : zusatz(value, b);
 			}
 			parts.sort((a, b) => b.v - a.v);
-			return { kind, value, parts };
+			return { kind, value, parts, own: exN ? db(eOwn) : undefined, ex: exN ? db(eEx) : undefined, exN };
 		}
 		if (!this.lastShadow) return { kind, value: null, parts: [] };
-		const ts = own(this.lastShadow.turbines);
+		const { turbines, s, sel } = this.lastShadow;
+		const ts = this.own(turbines);
 		const sun = this.sunTable();
-		const r = shadowAt(x, y, zg, this.shadowSources(this.lastShadow.turbines), sun);
+		const src = this.shadowSources(turbines, s, sel);
+		// Sichtprüfung mit demselben Gelände wie das Feld (Zellwert im 25-m-Gitter)
+		const { g: g25, z: z25 } = this.ground(25);
+		const terr = (px: number, py: number) => {
+			const c = Math.floor((px - g25.x0) / g25.cs), r = Math.floor((g25.y0 - py) / g25.cs);
+			return c < 0 || r < 0 || c >= g25.w || r >= g25.h ? -Infinity : z25[r * g25.w + c];
+		};
+		const r = shadowAt(x, y, zg, src, sun, { terrain: terr, cs: 25 });
 		const toH = (n: number) => (n * sun.stepMin) / 60;
-		const parts = r.perTurbine.map((n, i) => ({ id: ts[i].id, v: toH(n) })).filter((p) => p.v > 0);
+		const parts = r.perTurbine
+			.map((n, i) => ({ id: i < ts.length ? ts[i].id : '', v: toH(n) }))
+			.filter((p, i) => i < ts.length && p.v > 0);
 		parts.sort((a, b) => b.v - a.v);
-		return { kind, value: toH(r.steps), value2: r.maxDaySteps * sun.stepMin, parts };
+		const exN = src.filter((so) => so.ex && Math.hypot(so.x - x, so.y - y) <= SHADOW_RANGE).length;
+		return { kind, value: toH(r.steps), value2: r.maxDaySteps * sun.stepMin, parts, own: exN ? toH(r.ownSteps) : undefined, ex: exN ? toH(r.exSteps) : undefined, exN };
 	}
 }
 

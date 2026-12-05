@@ -97,14 +97,24 @@ export interface NoiseSettings {
 	gelaende: boolean;
 	/** Pegel der Windräder oder Zusatz zum Hintergrund (braucht Hintergrunddaten) */
 	anzeige: 'pegel' | 'zusatz';
+	/** Bestandsanlagen (OSM, Typ unbekannt) mit Ersatzwerten einrechnen; fehlt = an */
+	bestand?: boolean;
 }
 
-export const DEFAULT_NOISE: NoiseSettings = { ws: 10, zuschlag: true, gelaende: false, anzeige: 'pegel' };
-export const DEFAULT_SHADOW: ShadowSettings = { anzeige: 'stunden' };
+export const DEFAULT_NOISE: NoiseSettings = { ws: 10, zuschlag: true, gelaende: false, anzeige: 'pegel', bestand: true };
+export const DEFAULT_SHADOW: ShadowSettings = { anzeige: 'stunden', bestand: false };
 
 export interface ShadowSettings {
 	/** Stunden im Jahr oder längster Tag (min/Tag) */
 	anzeige: 'stunden' | 'minTag';
+	/** Bestandsanlagen (OSM) mit Ersatzwerten einrechnen; fehlt = aus */
+	bestand?: boolean;
+}
+
+/** Welche Bestandsanlagen gelten (wie in Abstand und Nachlauf): alle bis auf die ignorierten, oder keine */
+export interface ExistingSel {
+	mode: 'alle' | 'keine';
+	ignored: string[];
 }
 
 export type ImpactKind = 'laerm' | 'schatten';
@@ -119,6 +129,8 @@ export interface ImpactStats {
 	/** Fläche über den Isolinienwerten (km²) */
 	areaKm2: { level: number; km2: number }[];
 	note?: string;
+	/** eingerechnete Bestandsanlagen */
+	exN?: number;
 }
 
 export interface ImpactField {
@@ -135,8 +147,13 @@ export interface ImpactAt {
 	value: number | null;
 	/** Schatten: max. min/Tag */
 	value2?: number | null;
-	/** Beitrag je Anlage (Lärm dB(A), Schatten h/Jahr), absteigend */
+	/** Beitrag je eigener Anlage (Lärm dB(A), Schatten h/Jahr), absteigend */
 	parts: { id: string; v: number }[];
+	/** nur eigene Anlagen (Lärm dB(A), Schatten h/Jahr), wenn Bestand eingerechnet */
+	own?: number | null;
+	/** Bestand zusammen (Lärm dB(A), Schatten h/Jahr) und Zahl der Bestandsanlagen im Umkreis */
+	ex?: number | null;
+	exN?: number;
 }
 
 export interface TurbineResult {

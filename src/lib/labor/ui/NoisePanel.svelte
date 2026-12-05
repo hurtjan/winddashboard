@@ -2,9 +2,9 @@
 	/** Reiter „Lärm“: Pegel der eigenen Windräder je Zelle (Modellrechnung). */
 	import type { Map as MlMap } from 'maplibre-gl';
 	import type { LaborClient } from '../worker/client';
-	import { DEFAULT_NOISE, DEFAULT_SHADOW, type NoiseSettings, type Turbine } from '../wind/types';
-	import { LWA_V172, lwaAt, NOISE_ALPHA } from '../wind/impact/noise';
-	import { legend, NOISE_CLASSES } from '../wind/impact/field';
+	import { DEFAULT_NOISE, DEFAULT_SHADOW, type NoiseSettings, type Turbine, type ExistingSel } from '../wind/types';
+	import { LWA_V172, lwaAt, RECEIVER_H } from '../wind/impact/noise';
+	import { EXISTING, legend, NOISE_CLASSES } from '../wind/impact/field';
 	import ImpactPanel from './ImpactPanel.svelte';
 
 	let {
@@ -12,12 +12,14 @@
 		client,
 		turbines,
 		noise,
+		existing,
 		onChange,
 		paused = false
 	}: {
 		map: MlMap;
 		client: LaborClient;
 		turbines: Turbine[];
+		existing: ExistingSel;
 		noise: NoiseSettings | undefined;
 		onChange: (n: NoiseSettings) => void;
 		paused?: boolean;
@@ -32,7 +34,7 @@
 
 <section>
 	<h3>Lärm</h3>
-	<ImpactPanel kind="laerm" {map} {client} {turbines} noise={s} shadow={DEFAULT_SHADOW} {paused} classes={CLASSES} unit="dB">
+	<ImpactPanel kind="laerm" {map} {client} {turbines} {existing} noise={s} shadow={DEFAULT_SHADOW} {paused} classes={CLASSES} unit="dB">
 		<label class="row">
 			Wind in Nabenhöhe
 			<select value={s.ws} onchange={(e) => set({ ws: +(e.currentTarget as HTMLSelectElement).value })}>
@@ -42,6 +44,10 @@
 			</select>
 		</label>
 		<label class="chk"><input type="checkbox" checked={s.zuschlag} onchange={(e) => set({ zuschlag: (e.currentTarget as HTMLInputElement).checked })} /> Sicherheitszuschlag +2 dB</label>
+		<label class="chk"
+			><input type="checkbox" checked={s.bestand !== false} disabled={existing.mode === 'keine'} onchange={(e) => set({ bestand: (e.currentTarget as HTMLInputElement).checked })} />
+			Bestand einrechnen{existing.mode === 'keine' ? ' (Bestand ist abgeschaltet)' : ''}</label
+		>
 		<label class="chk"><input type="checkbox" checked={s.gelaende} onchange={(e) => set({ gelaende: (e.currentTarget as HTMLInputElement).checked })} /> Geländeabschirmung</label>
 		<label class="row">
 			Anzeige
@@ -52,11 +58,18 @@
 		</label>
 	</ImpactPanel>
 	<p class="small muted">
-		Schallleistung {fmt(lw)} dB(A) je Anlage (V172, Mode PO7200{s.zuschlag ? ', +2 dB' : ''}). Pegel 4 m über Grund, Nabe 150 m über dem Fuß; Ausbreitung
-		L = L<sub>WA</sub> − 20·lg d − 11 − {fmt(NOISE_ALPHA * 1000, 0)} dB/km·d{s.gelaende ? ' − Abschirmung durch Gelände' : ', ohne Abschirmung'}, energetisch summiert. Isolinien 35/40/45 dB(A).
+		Rechnung wie in Schallprognosen nach dem Interimsverfahren (DIN ISO 9613-2 in Oktaven 63 Hz – 4 kHz, Bodendämpfung A<sub>gr</sub> = −3 dB, Luftdämpfung
+		bei 10 °C / 70 %, C<sub>met</sub> = 0{s.gelaende ? ', Abschirmung durch Gelände' : ', ohne Abschirmung'}); Oktavspektrum: LAI-Referenzspektrum.
+		Schallleistung {fmt(lw)} dB(A) je Anlage (V172, Mode PO7200{s.zuschlag ? ', +2 dB' : ''}), Nabe 150 m; Pegel {RECEIVER_H} m über Grund. Isolinien
+		35/40/45 dB(A).
 	</p>
+	{#if s.bestand !== false && existing.mode !== 'keine'}
+		<p class="small muted">
+			Bestand (grau auf der Karte, ohne die rot umrandeten ignorierten): Typ unbekannt, angenommen {fmt(EXISTING.lwa)} dB(A), Nabe {EXISTING.hubM} m.
+		</p>
+	{/if}
 	<p class="small muted">
-		Modellrechnung, kein Gutachten. Nur die eigenen Windräder, ohne Bestand und Hintergrund. Wirkt (noch) nicht auf die Platzierung.
+		Modellrechnung, kein Gutachten. Ohne Hintergrund. Wirkt (noch) nicht auf die Platzierung.
 	</p>
 </section>
 

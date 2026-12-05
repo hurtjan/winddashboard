@@ -155,6 +155,7 @@ self.onmessage = async (ev: MessageEvent<Request>) => {
 				{
 					const w = wind;
 					impact = new ImpactModel(model, (x, y) => w.heightAt(x, y));
+					impact.existing = msg.osmTurbines;
 				}
 				const info = wind.info(msg.settings);
 				post({ type: 'wind-ready', job: msg.job, info }, info.pieces.map((p) => p.rgba.buffer));
@@ -210,8 +211,8 @@ self.onmessage = async (ev: MessageEvent<Request>) => {
 					job < latestImpact
 						? null
 						: msg.kind === 'laerm'
-							? await impact.noise(msg.turbines, msg.noise, ctl)
-							: await impact.shadow(msg.turbines, msg.shadow, ctl);
+							? await impact.noise(msg.turbines, msg.noise, ctl, msg.existing)
+							: await impact.shadow(msg.turbines, msg.shadow, ctl, msg.existing);
 				post({ type: 'impact-field', job, field: f }, f ? f.pieces.map((p) => p.rgba.buffer) : []);
 				break;
 			}

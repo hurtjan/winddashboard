@@ -2,21 +2,23 @@
 	/** Reiter „Schatten“: astronomisch möglicher Schattenwurf je Zelle (Worst Case). */
 	import type { Map as MlMap } from 'maplibre-gl';
 	import type { LaborClient } from '../worker/client';
-	import { DEFAULT_NOISE, DEFAULT_SHADOW, type ShadowSettings, type Turbine } from '../wind/types';
+	import { DEFAULT_NOISE, DEFAULT_SHADOW, type ShadowSettings, type Turbine, type ExistingSel } from '../wind/types';
 	import ImpactPanel from './ImpactPanel.svelte';
-	import { legend, SHADOW_CLASSES_H, SHADOW_CLASSES_MIN } from '../wind/impact/field';
+	import { EXISTING, legend, SHADOW_CLASSES_H, SHADOW_CLASSES_MIN } from '../wind/impact/field';
 
 	let {
 		map,
 		client,
 		turbines,
 		shadow,
+		existing,
 		onChange,
 		paused = false
 	}: {
 		map: MlMap;
 		client: LaborClient;
 		turbines: Turbine[];
+		existing: ExistingSel;
 		shadow: ShadowSettings | undefined;
 		onChange: (s: ShadowSettings) => void;
 		paused?: boolean;
@@ -28,16 +30,22 @@
 
 <section>
 	<h3>Schatten</h3>
-	<ImpactPanel kind="schatten" {map} {client} {turbines} noise={DEFAULT_NOISE} shadow={s} {paused} {classes} unit={s.anzeige === 'stunden' ? 'h' : 'min'}>
+	<ImpactPanel kind="schatten" {map} {client} {turbines} {existing} noise={DEFAULT_NOISE} shadow={s} {paused} {classes} unit={s.anzeige === 'stunden' ? 'h' : 'min'}>
 		<div class="btns">
-			<button class:on={s.anzeige === 'stunden'} onclick={() => onChange({ anzeige: 'stunden' })}>Stunden im Jahr</button>
-			<button class:on={s.anzeige === 'minTag'} onclick={() => onChange({ anzeige: 'minTag' })}>längster Tag (min)</button>
+			<button class:on={s.anzeige === 'stunden'} onclick={() => onChange({ ...s, anzeige: 'stunden' })}>Stunden im Jahr</button>
+			<button class:on={s.anzeige === 'minTag'} onclick={() => onChange({ ...s, anzeige: 'minTag' })}>längster Tag (min)</button>
 		</div>
+		<label class="chk"
+			><input type="checkbox" checked={!!s.bestand} disabled={existing.mode === 'keine'} onchange={(e) => onChange({ ...s, bestand: (e.currentTarget as HTMLInputElement).checked })} />
+			Bestand einrechnen{existing.mode === 'keine' ? ' (Bestand ist abgeschaltet)' : ''}</label
+		>
 	</ImpactPanel>
 	<p class="small muted">
 		Astronomisch möglich (Worst Case): Sonne immer da, Rotor dreht immer und steht quer zur Sonne. Sonnenstand nach NOAA für die Gebietsmitte, ein Jahr
-		in 5-min-Schritten ab 3° Sonnenhöhe; Empfänger 2 m über Grund, Rotor 172 m, Nabe 150 m, Reichweite 2 km. Gleichzeitiger Schatten mehrerer
-		Anlagen zählt einmal. Isolinien {s.anzeige === 'stunden' ? '10/30/60 h' : '30 min'}.
+		in 5-min-Schritten ab 3° Sonnenhöhe; Empfänger 2 m über Grund, Rotor 172 m, Nabe 150 m, Reichweite 2 km. Gelände zwischen Empfänger und Rotor
+		verdeckt die Sonne (Höhenmodell 100 m). Gleichzeitiger Schatten mehrerer Anlagen zählt einmal{s.bestand && existing.mode !== 'keine'
+			? `; Bestand (Typ unbekannt) mit Rotor ${EXISTING.rotorM} m, Nabe ${EXISTING.hubM} m`
+			: ''}. Isolinien {s.anzeige === 'stunden' ? '10/30/60 h' : '30 min'}.
 	</p>
 	<p class="small muted">
 		Modellrechnung, kein Gutachten. Der wirkliche Schatten ist wegen Wolken, Windrichtung und Stillstand meist viel kürzer. Wirkt (noch) nicht auf die
@@ -63,6 +71,12 @@
 	}
 	.muted {
 		color: #6b7080;
+	}
+	.chk {
+		display: flex;
+		gap: 0.35rem;
+		font-size: 0.8rem;
+		margin: 0.4rem 0 0.2rem;
 	}
 	.btns {
 		display: flex;

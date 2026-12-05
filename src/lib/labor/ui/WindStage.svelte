@@ -84,6 +84,8 @@
 	let existing: [number, number][] = [];
 
 	const D = $derived(info?.turbine.rotorM ?? 175);
+	/** Bestandsanlagen für Lärm/Schatten: dieselbe Auswahl wie für Abstand und Nachlauf */
+	const impactExisting = $derived({ mode: st.wind.existingMode ?? 'alle', ignored: st.wind.ignoredExisting ?? [] } as const);
 
 	// --- Windkarte (Global Wind Atlas 150 m) ------------------------------
 	let windMode = $state<'aus' | 'ms' | 'flh'>('aus');
@@ -1559,9 +1561,9 @@
 				{@render secEco()}
 			{/if}
 		{:else if wTab === 'laerm'}
-			{#if info}<NoisePanel {map} {client} turbines={st.turbines} noise={st.wind.noise} onChange={(n) => (st.wind.noise = n)} paused={optimizing} />{/if}
+			{#if info}<NoisePanel {map} {client} turbines={st.turbines} existing={impactExisting} noise={st.wind.noise} onChange={(n) => (st.wind.noise = n)} paused={optimizing} />{/if}
 		{:else if wTab === 'schatten'}
-			{#if info}<ShadowPanel {map} {client} turbines={st.turbines} shadow={st.wind.shadow} onChange={(v) => (st.wind.shadow = v)} paused={optimizing} />{/if}
+			{#if info}<ShadowPanel {map} {client} turbines={st.turbines} existing={impactExisting} shadow={st.wind.shadow} onChange={(v) => (st.wind.shadow = v)} paused={optimizing} />{/if}
 		{:else if ev}
 			{@render secSumme()}
 			{@render secTabelle()}
@@ -1599,9 +1601,9 @@
 					{/each}
 				</div>
 				{#if rTab === 'laerm'}
-					<NoisePanel {map} {client} turbines={st.turbines} noise={st.wind.noise} onChange={(n) => (st.wind.noise = n)} paused={optimizing} />
+					<NoisePanel {map} {client} turbines={st.turbines} existing={impactExisting} noise={st.wind.noise} onChange={(n) => (st.wind.noise = n)} paused={optimizing} />
 				{:else if rTab === 'schatten'}
-					<ShadowPanel {map} {client} turbines={st.turbines} shadow={st.wind.shadow} onChange={(v) => (st.wind.shadow = v)} paused={optimizing} />
+					<ShadowPanel {map} {client} turbines={st.turbines} existing={impactExisting} shadow={st.wind.shadow} onChange={(v) => (st.wind.shadow = v)} paused={optimizing} />
 				{:else}
 					{@render secSumme()}
 					{@render secTabelle()}

@@ -1,6 +1,6 @@
 import type { CellRect, LaborMeta } from '../core/grid';
 import type { ComputeResult, Edit, Params, PickSourceHit, Piece } from '../core/model';
-import type { OptimizeStep, Turbine, WindSettings, Evaluation, OptimizeProgress, WindInfo, ImpactKind, ImpactField, ImpactAt, NoiseSettings, ShadowSettings } from '../wind/types';
+import type { OptimizeStep, Turbine, WindSettings, Evaluation, OptimizeProgress, WindInfo, ImpactKind, ImpactField, ImpactAt, NoiseSettings, ShadowSettings, ExistingSel } from '../wind/types';
 
 export type Request =
 	| { type: 'init'; job: number; tifUrl: string; metaUrl: string }
@@ -18,7 +18,7 @@ export type Request =
 	/** Wind an einem Punkt (EPSG:31287) für die Anzeige unter der Maus */
 	| { type: 'wind-at'; job: number; x: number; y: number }
 	/** Lärm- bzw. Schattenfeld der eigenen Anlagen (nur Anzeige); neuere Aufträge brechen ältere ab */
-	| { type: 'impact-field'; job: number; kind: ImpactKind; turbines: Turbine[]; noise: NoiseSettings; shadow: ShadowSettings }
+	| { type: 'impact-field'; job: number; kind: ImpactKind; turbines: Turbine[]; noise: NoiseSettings; shadow: ShadowSettings; existing?: ExistingSel }
 	/** Wert und Beitrag je Anlage an einem Punkt (EPSG:31287), zur letzten Rechnung */
 	| { type: 'impact-at'; job: number; kind: ImpactKind; x: number; y: number }
 	| { type: 'cancel'; job: number };

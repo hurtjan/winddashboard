@@ -279,7 +279,7 @@ export function expand(o: unknown, pixelM: number, maxKm2 = MAX_AREA_KM2): Share
 				if (!isObj(v)) throw new ShareError('Ungültige Lärmeinstellungen im Link.');
 				const n = { ...DEFAULT_NOISE };
 				if (v.ws !== undefined) n.ws = num(v.ws, 3, 10);
-				for (const b of ['zuschlag', 'gelaende'] as const)
+				for (const b of ['zuschlag', 'gelaende', 'bestand'] as const)
 					if (v[b] !== undefined) {
 						if (typeof v[b] !== 'boolean') throw new ShareError('Ungültiger Wert im Link.');
 						n[b] = v[b] as boolean;
@@ -288,7 +288,11 @@ export function expand(o: unknown, pixelM: number, maxKm2 = MAX_AREA_KM2): Share
 				wind.noise = n;
 			} else if (k === 'shadow') {
 				if (!isObj(v)) throw new ShareError('Ungültige Schatteneinstellungen im Link.');
-				wind.shadow = { anzeige: v.anzeige === undefined ? DEFAULT_SHADOW.anzeige : oneOf(v.anzeige, ['stunden', 'minTag'] as const) };
+				wind.shadow = { ...DEFAULT_SHADOW, anzeige: v.anzeige === undefined ? DEFAULT_SHADOW.anzeige : oneOf(v.anzeige, ['stunden', 'minTag'] as const) };
+				if (v.bestand !== undefined) {
+					if (typeof v.bestand !== 'boolean') throw new ShareError('Ungültiger Wert im Link.');
+					wind.shadow.bestand = v.bestand;
+				}
 			} else if (k === 'economy') {
 				if (v === null) wind.economy = null;
 				else {

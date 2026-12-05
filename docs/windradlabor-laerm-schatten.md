@@ -1,7 +1,7 @@
 # Windradlabor: Reiter „Lärm“ und „Schatten“
 
 Stand 05.12.2026. Reine **Visualisierung als Feld**: Für die eigenen Windräder
-wird je Zelle im Browser (Web Worker) gerechnet und als Farbfeld mit Isolinien
+(optional mit Bestand) wird je Zelle im Browser (Web Worker) gerechnet und als Farbfeld mit Isolinien
 gezeigt. Keine Bewertung von Häusern, keine Grenzwerte, kein Einfluss auf
 Platzierung und Optimierer (kommt später). Modellrechnung, kein Gutachten.
 
@@ -21,28 +21,81 @@ Platzierung und Optimierer (kommt später). Modellrechnung, kein Gutachten.
 
 ## Lärm (`wind/impact/noise.ts`)
 
-- Gitter 25 m über Arbeitsgebiet + 2 km Rand. Das Gelände `H`
-  (`sandbox_wind.tif`, 100 m, bilinear) ist dort immer geladen (Windfenster =
-  Gebiet + 3,5 km), der Rand ist also vollständig.
-- Je Anlage und Zelle: `d` = 3D-Abstand Nabe (Fuß + 150 m) → Empfänger 4 m über
-  Grund, `L = L_WA − 20·lg d − 11 − α·d`, energetisch summiert; Anlagen weiter
-  als 10 km zählen nicht.
-- α = 0,002 dB/m (ISO 9613-1, etwa 500 Hz bei 10 °C / 70 %; bei 1 kHz wären es
-  ≈ 0,004 dB/m, also leiser). Keine Bodendämpfung; das Interimsverfahren
-  rechnet stattdessen in Oktaven mit A_gr = −3 dB, ist also etwa 3 dB lauter
-  als diese Näherung bei kurzen Abständen. Der Sicherheitszuschlag gleicht das
-  teilweise aus.
+Verfahren wie in Schallprognosen für Windenergieanlagen: **Interimsverfahren**
+(NALS/DIN „Dokumentation zur Schallausbreitung – Interimsverfahren zur Prognose
+der Geräuschimmissionen von Windkraftanlagen“, Fassung 2015-05.1; verbindlich
+über die LAI-Hinweise zum Schallimmissionsschutz bei WKA, Stand 30.06.2016).
+Das ist DIN ISO 9613-2, erweitert auf hohe Quellen:
+
+```
+L_j = L_WA + ΔL_j − A_div − A_atm,j − A_gr − A_bar,j        Oktaven 63 Hz … 4 kHz
+A_div   = 20·lg(d/1 m) + 11                 (Punktquelle, ungerichtet, D_c = 0)
+A_atm,j = α_j·d/1000                         α_j bei 10 °C / 70 % r. F. (ISO 9613-2 Tab. 2)
+A_gr    = −3 dB                              (frequenz-, boden- und abstandsunabhängig)
+C_met   = 0,  A_misc = 0,  A_bar = 0 (Vorgabe, keine Abschirmung)
+L       = 10·lg Σ_j 10^(L_j/10), energetisch über alle Anlagen
+```
+
+| Oktave (Hz) | 63 | 125 | 250 | 500 | 1000 | 2000 | 4000 |
+|---|---|---|---|---|---|---|---|
+| ΔL_j (dB), LAI-Referenzspektrum | −20,3 | −11,9 | −7,7 | −5,5 | −6,0 | −8,0 | −12,0 |
+| α_j (dB/km), ISO 9613-2 Tab. 2 | 0,1 | 0,4 | 1,0 | 1,9 | 3,7 | 9,7 | 32,8 |
+
+- **Spektrum**: Ein öffentliches Oktavspektrum der V172 war nicht zu finden;
+  verwendet wird das Referenzspektrum der LAI-Hinweise Nr. 6 (Mittel aus 56
+  Anlagen 250 kW – 2 MW, WINDFARMperception 2008; Summe ≈ 0 dB). Die
+  LUBW-Arbeitshilfe (2018) und Prognosen (z. B. „Referenzspektrum LAI“ für
+  Vorbelastung) verwenden es genauso.
+- **Empfänger 5 m über Grund** (Aufpunkt „1. Obergeschoss“, in Prognosen nach
+  dem Interimsverfahren üblich; z. B. Schallgutachten Fürstenberg 2023:
+  „Aufpunkthöhe von 5 Metern … entspricht in der Regel der Höhe der ersten
+  Etage“). Bisher 4 m (Unterschied < 0,01 dB).
+- **Nabe** 150 m über dem Fuß, d = 3D-Abstand Nabe → Empfänger; Anlagen weiter
+  als 10 km zählen nicht. Im Feld wird das Spektrum nach Luftdämpfung
+  (`spectralFactor(d)`) als Tabelle in 1-m-Schritten gerechnet (schneller als
+  vorher mit einer Zahl).
+- **Österreich**: Teilgutachten Lärmschutz der NÖ-Landesregierung zu
+  Windparks nennen ÖNORM ISO 9613-2 (2008) als Rechenverfahren; ob und wie
+  dort der Interimsansatz bzw. die ÖAL-Richtlinie 28 angewandt wird, war
+  online nicht im Wortlaut zu prüfen (PDFs nicht abrufbar). Das Labor
+  rechnet deshalb nach der deutschen Festlegung.
 - Schallleistung V172-7.2 MW, Mode PO7200, Sägezahn-Hinterkante (IEC 61400-11
   ed. 3), Wind in Nabenhöhe: 3–4 m/s 97,6 · 5 97,7 · 6 99,5 · 7 102,2 · 8 105,0 ·
   9 107,1 · ≥ 10 m/s 107,8 dB(A). Quelle: öffentlich aufgelegte
   UVP-Vorhabensbeschreibung „Windpark Königswiesen – St. Georgen am Walde“,
   Tab. 13 (Angabe Vestas). Vorgabe Volllast 107,8 dB(A) + 2 dB Zuschlag.
-- Schalter **Geländeabschirmung** (Vorgabe aus): je Anlage auf einem 100-m-Gitter
-  bis 6 km die höchste Geländekante über der Sichtlinie Nabe → Empfänger
-  (Abtastung alle 100 m), Umweg `z`, `D_z = 10·lg(3 + 20·z/λ)`, höchstens 20 dB,
-  λ = 0,68 m (500 Hz); ohne Hindernis 0 dB. Bilinear auf 25 m verfeinert
-  (an der Sichtgrenze daher weich statt eines Sprungs von 0 auf 4,8 dB).
-- Isolinien 35/40/45 dB(A), Farbklassen je 5 dB ab 30 dB(A).
+
+**Handrechnung** (Test `impact.test.ts`, eine Anlage, L_WA 107,8 dB(A), Δh = 145 m):
+
+| Abstand horizontal | d (m) | A_div (dB) | L_j 63 … 4000 Hz (dB) | L neu | L bisher (α = 0,002 dB/m, kein Boden, 4 m) |
+|---|---|---|---|---|---|
+| 500 m | 520,60 | 65,33 | 25,1 · 33,4 · 37,3 · 39,0 · 37,5 · 32,4 · 16,4 | **43,65** | 41,42 (+2,2 dB) |
+| 1000 m | 1010,46 | 71,09 | 19,3 · 27,4 · 31,0 · 32,3 · 30,0 · 21,9 · −5,4 | **36,76** | 34,69 (+2,1 dB) |
+
+Die +3 dB der Bodendämpfung werden zum Teil von der stärkeren Luftdämpfung der
+1–4-kHz-Oktaven aufgezehrt (mit 2 dB Zuschlag: 45,65 bzw. 38,76 dB(A)).
+
+- **Bestand einrechnen** (Schalter, Vorgabe an; Vorbelastung gehört in jede
+  Prognose): die Bestandsanlagen aus OSM (grau auf der Karte), genau die, die
+  auch für Abstand und Nachlauf gelten – „Bestandsanlagen berücksichtigen“ aus
+  ⇒ keine, einzeln ignorierte (rot umrandet) ⇒ nicht dabei. Typ unbekannt,
+  daher Ersatzwerte `EXISTING`: **L_WA 104 dB(A), Nabe 100 m** (Rotor 90 m
+  für den Schatten). Begründung: Der Bestand im Osten Österreichs stammt
+  überwiegend aus 2003–2016 (2–3 MW, z. B. E-70/E-82, V80/V90, SWT-2.3) mit
+  Naben 80–138 m und L_WA bei Nennleistung etwa 102–105 dB(A); 104 dB(A) ist
+  das obere Mittel (ohne Zuschlag, ohne Abhängigkeit vom Wind-Regler).
+  Herstellerwerte wurden nicht je Anlage geprüft. Unter der Maus: Gesamtpegel,
+  eigene und Bestand getrennt, Beiträge je eigener Anlage. Gerechnet werden
+  Bestandsanlagen bis 10 km um das Feld.
+- Schalter **Geländeabschirmung** (Vorgabe aus, im Interimsverfahren für WEA
+  üblicherweise nicht angesetzt): je Anlage auf einem 100-m-Gitter bis 6 km der
+  Umweg `z` über die höchste Geländekante (Abtastung 100 m), je Oktave
+  `D_z,j = 10·lg(3 + 20·z·f_j/340)` ≤ 20 dB (ISO 9613-2 Gl. 14, C₃ = 1,
+  K_met = 1) und nach ISO 9613-2 `A_bar = D_z − A_gr`, also hinter einer Kante
+  `A_gr + A_bar = D_z` (die −3 dB entfallen). Auf 25 m werden Anteil der
+  abgeschirmten Ecken und deren mittlerer Umweg bilinear verfeinert (weicher
+  Übergang an der Sichtgrenze).
+- Isolinien 35/40/45 dB(A); Farbklassen fein um 35–45 dB(A).
 - **Zusatz zum Hintergrund** ist nur vorbereitet: `ImpactModel.background`
   (L95 je Punkt) und `zusatz(L, L95) = 10·lg(1 + 10^((L − L95)/10))`. Die Datei
   `hintergrund_l95.tif` gibt es für das Labor noch nicht; die Auswahl ist
@@ -56,41 +109,87 @@ Platzierung und Optimierer (kommt später). Modellrechnung, kein Gutachten.
   Gebietsmittelpunkt, laufendes Jahr, 5-min-Schritte (UTC), nur Sonnenhöhe ≥ 3°
   (≈ 50 000 Schritte, einmal je Gebiet). Azimut um die Meridiankonvergenz des
   Lambert-Gitters gedreht.
+- **Geprüft** gegen Primärquellen (Test): NREL-SPA-Beispiel (Reda & Andreas,
+  NREL/TP-560-34302, Tab. A5.1; Werte wie in pvlib-python `tests/test_spa.py`):
+  Zenit 50,11162° / Azimut 194,340241° / Deklination −9,31434° /
+  Zeitgleichung 14,64 min – NOAA weicht 0,003° / 0,002° / 0,0015° / 0,007 min
+  ab. USNO Astronomical Applications API (`celnav`, `seasons`) für 48° N 16° O,
+  2026 (Sonnenwenden, Tagundnachtgleiche, Extremwerte der Zeitgleichung):
+  Deklination ≤ 0,0021°, Höhe ≤ 0,004°, Azimut ≤ 0,013°, Zeitgleichung
+  ≤ 0,05 min. Die früher aus dem Gedächtnis eingetragenen Werte lagen
+  innerhalb ihrer Toleranzen, die Toleranzen sind jetzt enger (0,01° bzw.
+  0,02° / 0,003° / 0,1 min).
 - Worst Case („astronomisch möglich“): Sonne immer da, Rotor dreht immer und
   steht senkrecht zur Sonne (Scheibe R = 86 m). Eine Zelle (Gelände + 2 m) ist
   beschattet, wenn der Strahl Zelle → Sonne im Abstand < R an der Nabe vorbei
-  geht und die Anlage horizontal höchstens **2 km** entfernt ist (Faustregel:
-  Blatt deckt dann < 20 % der Sonnenscheibe, ≈ 540 × mittlere Blatttiefe).
+  geht, die Anlage horizontal höchstens **2 km** entfernt ist und **das Gelände
+  den Strahl zwischen Zelle und Rotor nicht verdeckt**.
+- **Sichtprüfung**: Strahl alle 100 m (Auflösung von `H`) bis eine Zelle vor
+  dem Rotor gegen das Gelände der Zellen (bilinear aus `H`) geprüft; nur bis
+  der Strahl über dem höchsten Gelände im Umkreis der Anlage liegt (liegt die
+  Zelle selbst darüber: gar nicht). Je 400 m wird erst gegen das
+  Geländemaximum im Fenster ±200 m geprüft und nur bei Bedarf einzeln – gleiches
+  Ergebnis, ~4× weniger Abfragen.
+- Reichweite 2 km beibehalten (wie bisher): Faustregel, ab der das Blatt
+  < 20 % der Sonnenscheibe deckt (≈ 540 × mittlere Blatttiefe; für Blätter
+  großer Anlagen ≈ 2 km). Darüber gilt der Schatten als nicht wahrnehmbar;
+  die Blatttiefe der V172 ist nicht öffentlich belegt.
+- **Bestand einrechnen** (Schalter, Vorgabe aus – Laufzeit wächst mit der
+  Zahl der Anlagen, und der Bestand ist meist schon über Abschaltautomatiken
+  geregelt): gleiche Auswahl wie beim Lärm, Nabe 100 m, Rotor 90 m (R = 45 m),
+  Bestandsanlagen bis 2 km um das Feld. Unter der Maus: gesamt, eigene und
+  Bestand getrennt (je h/Jahr, gleichzeitiger Schatten einmal).
 - Gleichzeitiger Schatten mehrerer Anlagen zählt einmal (je Zelle der letzte
   gezählte Schritt). Ausgabe h/Jahr und längster Tag (min/Tag); Umschalten
   ohne neue Rechnung.
 - Grobeingrenzung je Schritt und Anlage: Rechteck entlang der Schattenachse aus
   dem Geländebereich der Anlage und dem lokalen Min/Max (Fenster ±(R + Zelle));
-  nur dessen Zellen werden exakt geprüft.
-- Raster 25 m bis 6 Anlagen, sonst 50 m (Laufzeit ∝ Anlagen/Zelle²). Rechnung
-  in Teilen (alle 2 000 Zeitschritte `tick`), neuere Aufträge brechen ab.
-- Isolinien 10/30/60 h bzw. 30 min/Tag. Farbskala betont den Bereich um die Richtwerte (Lärm 35–45 dB(A), fein in 2–3-dB-Stufen; Schatten 30 h/Jahr bzw. 30 min/Tag); nahe den Anlagen nur blass grau. Schatten immer im 25-m-Raster.
+  nur dessen Zellen werden exakt geprüft. Rechnung in Teilen (alle 2 000
+  Zeitschritte `tick`), neuere Aufträge brechen ab.
+- Isolinien 10/30/60 h bzw. 30 min/Tag. Farbskala betont den Bereich um die
+  Richtwerte; nahe den Anlagen nur blass grau. Schatten immer im 25-m-Raster.
 
-## Laufzeiten (Node, ein Kern; im Browser ähnlich)
+## Laufzeiten
 
-| Fall | Zeit |
-|---|---|
-| Lärm, 20 Anlagen, 14 × 14 km Feld (314 000 Zellen à 25 m) | ≈ 0,2 s |
-| … mit Geländeabschirmung | ≈ 0,65 s |
-| Sonnentabelle (einmal je Gebiet) | ≈ 40 ms |
-| Schatten, 20 Anlagen, hügelig, 50 m | ≈ 0,9 s (25 m: ≈ 2,3 s) |
-| Browser, Parndorf, 9 Anlagen: Lärm / Schatten (50 m) | 0,14 s / 0,6 s |
+| Fall | vorher | jetzt |
+|---|---|---|
+| Node: Lärm, 20 Anlagen, 14 × 14 km (314 000 Zellen à 25 m) | 0,27 s | 0,16–0,19 s |
+| … mit Geländeabschirmung | 0,52 s | 0,68–0,77 s |
+| Node: Schatten, 20 Anlagen, hügelig (±150 m), 25 m | 2,3 s | 4,5 s (Sichtprüfung findet hier kaum Verdeckung; ≈ 1,9×) |
+| Browser, Parndorf, 9 Anlagen: Lärm | 0,18 s | 0,07 s; mit 167 Bestandsanlagen 0,65 s |
+| Browser, Parndorf, 9 Anlagen: Schatten 25 m | 1,27 s | 1,64 s; mit 167 Bestandsanlagen 11 s |
+| Sonnentabelle (einmal je Gebiet) | ≈ 40 ms | ≈ 40 ms |
 
 ## Grenzen
 
-- Nur eigene Anlagen, keine Bestandsanlagen (Vorbelastung), kein Hintergrund.
-- Einzahl-Näherung statt Oktavbändern, keine Meteorologie, keine Bodendämpfung,
-  Abschirmung nur durch Gelände (kein Wald, keine Gebäude), Gelände 100 m.
-- Schatten ohne Bewölkung, Windrichtung, Betriebszeiten und ohne Sichtprüfung
-  (Gelände zwischen Rotor und Zelle wird nicht geprüft); Empfänger ist jede
-  Zelle, nicht ein Fenster. Sonnenstand für die Gebietsmitte (bei 20 km Gebiet
+- Bestand nur mit Ersatzwerten (Typ, Nabe, Schallleistung unbekannt); kein
+  Hintergrund, kein Gewerbe.
+- Referenzspektrum aus kleineren Anlagen (bis 2 MW); große Anlagen haben eher
+  mehr tiefe Anteile → weniger Luftdämpfung, in großer Entfernung eher etwas
+  lauter als hier.
+- Keine Reflexionen, keine Abschirmung durch Wald oder Gebäude, Gelände 100 m;
+  Geländeabschirmung ohne K_met und ohne Mehrfachbeugung.
+- Schatten ohne Bewölkung, Windrichtung, Betriebszeiten; Empfänger ist jede
+  Zelle, nicht ein Fenster. Sichtprüfung nur alle 100 m und mit Gelände ohne
+  Bewuchs/Gebäude. Sonnenstand für die Gebietsmitte (bei 20 km Gebiet
   ≈ 0,1° Fehler).
 - Keine Wirkung auf Platzierung und Optimierer.
+
+## Quellen
+
+- LAI: Hinweise zum Schallimmissionsschutz bei Windkraftanlagen (WKA), Stand
+  30.06.2016 (Nr. 2 Interimsverfahren, 10 °C / 70 %; Nr. 6 Referenzspektrum).
+- NALS/DIN: Dokumentation zur Schallausbreitung – Interimsverfahren zur Prognose
+  der Geräuschimmissionen von Windkraftanlagen, Fassung 2015-05.1.
+- LUBW: Arbeitshilfe zur Prüfung von Schallimmissionsprognosen für
+  Windkraftanlagen, 2018 (A_gr = −3 dB, C_met = 0, Beispiel Referenzspektrum).
+- LANUV NRW: Faktenpapier Schallprognose, 28.03.2018 (Wirkung +0 … +2,5 dB
+  gegenüber dem alternativen Verfahren).
+- DIN ISO 9613-2 (Tab. 2 Luftdämpfung, Gl. 14 D_z).
+- Schallgutachten Fürstenberg (2023, uvp-verbund.de): Aufpunkthöhe 5 m,
+  A_gr = −3, D_z ≤ 20 dB, C_met = 0.
+- Reda & Andreas: Solar Position Algorithm, NREL/TP-560-34302 (2008), über
+  pvlib-python `tests/test_spa.py`; USNO Astronomical Applications API.
 
 ## Code
 
