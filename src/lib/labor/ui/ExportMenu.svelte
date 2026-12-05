@@ -8,9 +8,12 @@
 		download,
 		jsonBlob,
 		pdfFromJpeg,
+		pointsToGeoJSON,
 		polygonsToGeoJSON,
+		shapefilePoints,
 		shapefilePolygons,
 		zip,
+		type PointFeature,
 		type PolyFeature
 	} from '../export/files';
 	import { renderMapImage } from '$lib/mapExport';
@@ -58,6 +61,37 @@
 			attrs: { nr: i + 1, art: e.kind, quelle: e.family ?? '', abstand_m: e.buffer_m ?? 0 }
 		}));
 	}
+	function turbineFeatures(): PointFeature[] {
+		const ev = lastEval;
+		const byId = new Map((ev?.turbines ?? []).map((t) => [t.id, t]));
+		return st.turbines
+			.filter((t) => !t.existing)
+			.map((t, i) => {
+				const r = byId.get(t.id);
+				return {
+					x: t.x,
+					y: t.y,
+					attrs: {
+						nr: i + 1,
+						fixiert: t.locked ? 1 : 0,
+						brutto_mwh: r ? Math.round(r.grossMWh) : null,
+						netto_mwh: r ? Math.round(r.netMWh) : null,
+						verlust_pz: r ? Math.round(r.lossPct * 10) / 10 : null,
+						vlh: r ? Math.round(r.flh) : null
+					}
+				};
+			});
+	}
+	// Letzte Bewertung aus Stufe 2 (für Attribute der Standorte)
+	let lastEval = $state<import('../wind/types').Evaluation | null>(null);
+	$effect(() => {
+		const off = client?.on((m) => {
+			if (m.type === 'wind-eval') lastEval = m.eval;
+			if (m.type === 'wind-progress') lastEval = m.progress.evaluation;
+		});
+		return () => off?.();
+	});
+
 	async function run(label: string, fn: () => Promise<void>) {
 		busy = label;
 		open = false;
@@ -74,13 +108,15 @@
 		run('GeoJSON', async () => {
 			download(jsonBlob(polygonsToGeoJSON(await restFeatures())), `labor_restflaechen_${stamp()}.geojson`);
 			if (st.edits.length) download(jsonBlob(polygonsToGeoJSON(editFeatures())), `labor_aenderungen_${stamp()}.geojson`);
+			if (st.turbines.length) download(jsonBlob(pointsToGeoJSON(turbineFeatures())), `labor_windraeder_${stamp()}.geojson`);
 		});
 
 	const shapefile = () =>
 		run('Shapefile', async () => {
 			const files = {
 				...shapefilePolygons('restflaechen', await restFeatures()),
-				...(st.edits.length ? shapefilePolygons('aenderungen', editFeatures()) : {})
+				...(st.edits.length ? shapefilePolygons('aenderungen', editFeatures()) : {}),
+				...(st.turbines.some((t) => !t.existing) ? shapefilePoints('windraeder', turbineFeatures()) : {})
 			};
 			download(zip(files), `labor_${stamp()}.zip`);
 		});
@@ -103,6 +139,8 @@
 			`${st.edits.length} eigene Änderungen${off.length ? `; abgeschaltet: ${off.join(', ')}` : ''}`
 		];
 		if (result) lines.push(`Restfläche ${result.restKm2.toFixed(2)} km² (Vorgabe ${result.refKm2.toFixed(2)} km²)`);
+		if (st.stage === 'wind' && lastEval)
+			lines.push(`${lastEval.count} Windräder, ${lastEval.mw.toFixed(1)} MW, netto ${lastEval.netGWh.toFixed(1)} GWh/a, Nachlaufverlust ${lastEval.lossPct.toFixed(1)} %`);
 		return lines;
 	}
 
@@ -143,7 +181,13 @@
 		ctx.fillText(nice >= 1000 ? `${nice / 1000} km` : `${nice} m`, sx + len + u(6), sy + u(5));
 		// Legende und Parameter oben rechts
 		const items: [string, string][] =
-			st.params.view === 'diff'
+			st.stage === 'wind'
+				? [
+						['#1ea046', 'Potenzialfläche, windstark'],
+						['#b4b4b4', 'Potenzialfläche, zu wenig Wind'],
+						['#c81e3c', 'Windrad (Farbe nach Nachlaufverlust)']
+					]
+				: st.params.view === 'diff'
 					? [
 							['#00be5a', 'gewonnene Restfläche'],
 							['#dc1e1e', 'verlorene Restfläche']
@@ -173,7 +217,7 @@
 		ctx.fillRect(lx, ly, w, h);
 		ctx.fillStyle = '#111';
 		ctx.font = `700 ${u(11)}px ${font}`;
-		ctx.fillText(`Flächenlabor · ${new Date().toLocaleDateString('de-AT')}`, lx + u(8), ly + u(15));
+		ctx.fillText(`Labor · ${new Date().toLocaleDateString('de-AT')}`, lx + u(8), ly + u(15));
 		ctx.font = `${u(10)}px ${font}`;
 		let y = ly + u(22);
 		for (const [col, t] of items) {
@@ -192,7 +236,7 @@
 	}
 
 	const imageOpts = () => ({
-		brand: 'Winddashboard Flächenlabor – eigene Annahmen, keine amtliche Auswertung',
+		brand: 'Winddashboard Labor – eigene Annahmen, keine amtliche Auswertung',
 		credits: [`Daten: Abschichtung ${meta.band_schema}`, '© OpenStreetMap-Mitwirkende, OpenFreeMap', 'Luftbild (falls gezeigt): basemap.at'],
 		filename: ''
 	});

@@ -3,10 +3,28 @@
 	import type { LaborState } from '../state.svelte';
 	import { DIFF_GAINED, DIFF_LOST, swatch } from './palette';
 
-	let { st, result, loadMs }: { st: LaborState; result: ComputeResult; loadMs: number } = $props();
+	let {
+		st,
+		result,
+		loadMs,
+		picking,
+		onWind,
+		onOk,
+		onCancel
+	}: {
+		st: LaborState;
+		result: ComputeResult;
+		loadMs: number;
+		/** Auswahlschritt fürs Windradlabor aktiv */
+		picking: boolean;
+		onWind: () => void;
+		onOk: () => void;
+		onCancel: () => void;
+	} = $props();
 
 	const fmt = (v: number, d = 1) => v.toLocaleString('de-AT', { minimumFractionDigits: d, maximumFractionDigits: d });
 	const delta = $derived(result.restKm2 - result.refKm2);
+	const selHa = $derived(result.areas.filter((a) => st.selected.includes(a.id)).reduce((s, a) => s + a.ha, 0));
 	const t = $derived(result.timings);
 	let showTimes = $state(false);
 </script>
@@ -36,6 +54,23 @@
 </section>
 
 <section class="go">
+	{#if picking}
+		<div class="pick">
+			<h3>Flächen fürs Windradlabor</h3>
+			<p>Klicke eine oder mehrere Restflächen auf der Karte an.</p>
+			<p class="selinfo">
+				{st.selected.length
+					? `${st.selected.length} Fläche${st.selected.length > 1 ? 'n' : ''} · ${fmt(selHa, 0)} ha`
+					: 'Noch keine Fläche gewählt'}
+			</p>
+			<div class="btns">
+				<button class="primary" disabled={!st.selected.length} onclick={onOk}>OK</button>
+				<button class="sec" onclick={onCancel}>Abbrechen</button>
+			</div>
+		</div>
+	{:else}
+		<button class="primary" onclick={onWind}>→ Windradlabor</button>
+	{/if}
 	<button class="link" onclick={() => (showTimes = !showTimes)}>Rechenzeiten</button>
 	{#if showTimes}
 		<table>
@@ -101,6 +136,36 @@
 		border-radius: 3px;
 		border: 1px solid rgba(0, 0, 0, 0.1);
 		flex-shrink: 0;
+	}
+	.pick {
+		display: grid;
+		gap: 0.35rem;
+		padding: 0.6rem 0.7rem;
+		border: 1px solid #bfdbfe;
+		background: #eff6ff;
+		border-radius: 12px;
+	}
+	.pick p {
+		margin: 0;
+		font-size: 12px;
+		color: #4b5563;
+	}
+	.pick .selinfo {
+		font-weight: 600;
+		color: var(--text-dark, #1a1a2e);
+	}
+	.btns {
+		display: flex;
+		gap: 0.4rem;
+	}
+	.sec {
+		border: 1px solid #e2e8f0;
+		background: #fff;
+		border-radius: 8px;
+		padding: 0.3rem 0.7rem;
+		cursor: pointer;
+		font-size: 12px;
+		color: #334155;
 	}
 	.go {
 		display: grid;

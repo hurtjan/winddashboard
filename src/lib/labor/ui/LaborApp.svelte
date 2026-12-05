@@ -26,6 +26,7 @@
 	import type { ToolSpec } from './tools';
 	import AreaResults from './AreaResults.svelte';
 	import ExportMenu from './ExportMenu.svelte';
+	import WindStage from './WindStage.svelte';
 	import { findLaborData } from '../data';
 
 
@@ -194,6 +195,7 @@
 		if (st.area && meta) L.setAreaMask(map, areaRing(st.area));
 		if (result) drawResult(result);
 		L.setEdits(map, st.edits);
+		windStage?.redraw();
 	}
 
 	// --- Stufe 0: Gebiet wählen -------------------------------------------
@@ -264,6 +266,7 @@
 
 	function leaveArea() {
 		if (!map) return;
+		picking = false;
 		closePick();
 		st.stage = 'select';
 		st.area = null;
@@ -322,7 +325,8 @@
 				client!.request({ type: 'polygons' }, 'polygons')
 			]);
 			if (!map) return;
-			// Das Gebiet kann während des Wartens verlassen worden sein.
+			// Die Stufe kann sich während des Wartens geändert haben (z. B. geteilter
+			// Link direkt ins Windradlabor): Ebenen der Stufe 1 dann verborgen halten.
 			const inArea = st.stage === 'area';
 			L.setRestPolys(map, all.polys, inArea);
 			L.setRestVisible(map, inArea);
@@ -339,6 +343,15 @@
 
 	function onResult(res: ComputeResult) {
 		busy = false;
+		// Auswahl über Beschriftungspunkte nachführen (Nummern ändern sich)
+		if (st.selected.length && result) {
+			const old = new Map(result.areas.map((a) => [a.id, a]));
+			const pts = st.selected.map((id) => old.get(id)).filter(Boolean);
+			Promise.all(pts.map((a) => client!.request({ type: 'pick', x: a!.x, y: a!.y }, 'pick'))).then((ps) => {
+				st.selected = [...new Set(ps.map((p) => p.id).filter((id) => id > 0))];
+				updateSelectionOutline();
+			});
+		}
 		result = res;
 		drawResult(res);
 	}
@@ -349,6 +362,7 @@
 
 	// --- Werkzeuge ----------------------------------------------------------
 	function setTool(t: ToolSpec | null) {
+		if (t && picking) return; // während der Flächenwahl kein Zeichnen
 		if (t) closePick();
 		stopDraw?.();
 		stopDraw = null;
@@ -424,6 +438,19 @@
 		st.edits = st.edits.filter((e) => e.id !== id);
 	}
 
+	// --- Auswahl der Restflächen -------------------------------------------
+	async function updateSelectionOutline() {
+		if (!client || !map) return;
+		if (!st.selected.length) return L.setOutline(map, 'labor-sel', [], '#b00060');
+		const r = await client.request({ type: 'polygons', ids: $state.snapshot(st.selected) }, 'polygons');
+		L.setOutline(map!, 'labor-sel', r.polys.map((p) => p.polys), '#1e3689', 3);
+	}
+
+	function toggleSelect(id: number) {
+		st.selected = st.selected.includes(id) ? st.selected.filter((x) => x !== id) : [...st.selected, id];
+		updateSelectionOutline();
+	}
+
 	let hoverReq = 0;
 	async function hover(id: number | null) {
 		hoverId = id;
@@ -441,6 +468,12 @@
 		const click = async (e: MapMouseEvent) => {
 			if (st.stage !== 'area' || tool || !client) return;
 			const [x, y] = toLambert(e.lngLat.lng, e.lngLat.lat);
+			// Auswahlschritt fürs Windradlabor: Klick wählt Restflächen, sonst nichts
+			if (picking) {
+				const r = await client.request({ type: 'pick', x, y }, 'pick');
+				if (r.id > 0) toggleSelect(r.id);
+				return;
+			}
 			// Zuerst: Quelle oder fester Ausschluss unter dem Klick?
 			const ps = await client.request({ type: 'pick-source', x, y }, 'pick-source');
 			if (ps.hit) {
@@ -514,6 +547,39 @@
 		showToast('Ausschluss aufgehoben');
 	}
 
+	// --- Stufe 2 ----------------------------------------------------------
+	let windStage = $state<WindStage | null>(null);
+	/** „→ Windradlabor“: erst Flächen wählen (Auswahl von vorher bleibt), dann OK. */
+	let picking = $state(false);
+	function startPicking() {
+		setTool(null);
+		closePick();
+		picking = true;
+		if (device.narrow) sheetLevel = 'min';
+		updateSelectionOutline();
+	}
+	function toWind() {
+		if (!st.selected.length || !map) return;
+		picking = false;
+		setTool(null);
+		closePick();
+		st.stage = 'wind';
+		L.setPiecesVisible(map, 'labor-res', false);
+		L.setRestVisible(map, false);
+		L.setEdits(map, st.edits, false);
+		L.setAreaLabels(map, [], 0, []);
+		L.setOutline(map, 'labor-hover', [], '#000');
+	}
+	function backToArea() {
+		if (!map) return;
+		windStage?.teardown();
+		st.stage = 'area';
+		L.setPiecesVisible(map, 'labor-res', true);
+		L.setRestVisible(map, true);
+		L.setEdits(map, st.edits);
+		if (result) L.setAreaLabels(map, result.areas, labelMinHa(), st.selected);
+	}
+
 	// --- Szenario speichern / öffnen ----------------------------------------
 	function scenario(): Scenario {
 		const areas = new Map((result?.areas ?? []).map((a) => [a.id, a]));
@@ -526,7 +592,10 @@
 			params: $state.snapshot(st.params),
 			selected: [...st.selected],
 			selectedPoints: st.selected.map((id) => areas.get(id)).filter(Boolean).map((a) => [a!.x, a!.y]),
-			quelle_sha256: meta?.quelle_sha256 ?? ''
+			turbines: $state.snapshot(st.turbines),
+			wind: $state.snapshot(st.wind),
+			quelle_sha256: meta?.quelle_sha256 ?? '',
+			stage: st.stage === 'wind' ? 'wind' : 'area'
 		};
 	}
 
@@ -534,15 +603,30 @@
 		if (s.format !== 'winddashboard-labor') throw new Error('Keine Labor-Datei');
 		if (meta && !sameSource(s.quelle_sha256, meta.quelle_sha256))
 			alert('Hinweis: Das Szenario wurde mit einem anderen Datenstand gespeichert. Ergebnisse können abweichen.');
+		if (st.stage === 'wind') backToArea();
 		leaveArea();
 		st.edits = s.edits;
 		st.params = s.params;
+		st.turbines = s.turbines ?? [];
+		if (s.wind) st.wind = { ...st.wind, ...s.wind };
 		await confirmArea(s.area);
+		// Auswahl über Punkte wiederherstellen, sobald gerechnet ist
+		const off = client!.on(async (m) => {
+			if (m.type !== 'result') return;
+			off();
+			const ids = await Promise.all(
+				(s.selectedPoints ?? []).map(([x, y]) => client!.request({ type: 'pick', x, y }, 'pick'))
+			);
+			st.selected = [...new Set(ids.map((r) => r.id).filter((id) => id > 0))];
+			updateSelectionOutline();
+			// Geteilter Stand in Stufe 2: gleich ins Windradlabor
+			if (s.stage === 'wind' && st.selected.length) toWind();
+		});
 	}
 
 	// --- Teilen per Link (nur auf Knopfdruck) -------------------------------
 	let shareOpen = $state(false);
-	const shared = (): Shared => scenario();
+	const shared = (): Shared => ({ ...scenario(), stage: st.stage === 'wind' ? 'wind' : 'area' });
 	async function openShared(code: string) {
 		// Adresse sofort säubern: kein veralteter Stand in der Leiste
 		replaceState(location.pathname + location.search, {});
@@ -571,12 +655,12 @@
 	<header>
 		<a href="/" class="back" onclick={backToMap}>← Karte</a>
 		{#if device.narrow}
-			<strong class="stg">Flächenlabor</strong>
+			<strong class="stg">{st.stage === 'wind' ? 'Windradlabor' : 'Flächenlabor'}</strong>
 			{#if st.area}<span class="muted">{rectKm2(st.area).toFixed(0)} km²</span>{/if}
 			<span class="spacer"></span>
 			<button class="dots" aria-label="Menü" aria-expanded={menuOpen} onclick={() => (menuOpen = !menuOpen)}>⋯</button>
 		{:else}
-		<strong>FLÄCHENLABOR</strong>
+		<strong>{st.stage === 'wind' ? 'WINDRADLABOR' : 'FLÄCHENLABOR'}</strong>
 		{#if st.stage === 'select'}
 			<span class="muted">Arbeitsgebiet wählen (höchstens {MAX_AREA} km²)</span>
 		{:else if st.area}
@@ -643,7 +727,7 @@
 					<AreaTools {st} {meta} {tool} bind:toolBuffer onTool={setTool} onDelete={deleteEdit} onLeave={leaveArea} />
 				{:else if sheetTab === 'bilanz'}
 					{#if result}
-						<AreaResults {st} {result} {loadMs} />
+						<AreaResults {st} {result} {loadMs} {picking} onWind={startPicking} onOk={toWind} onCancel={() => (picking = false)} />
 					{:else}<p class="pad">Rechne …</p>{/if}
 				{:else if map && client}
 					<ExportMenu {st} {client} {map} {meta} {result} getScenario={scenario} onOpen={openScenario} inline />
@@ -661,6 +745,8 @@
 					onLeave={leaveArea}
 				/>
 			</aside>
+		{:else if st.stage === 'wind' && map && client && meta}
+			<WindStage bind:this={windStage} {st} {map} {client} {meta} onBack={backToArea} />
 		{/if}
 
 		<main class="mapwrap">
@@ -695,6 +781,17 @@
 							<button class="primary" disabled={!draft || draftKm2 > MAX_AREA} onclick={() => confirmArea(draft!)}>Gebiet festlegen</button>
 						{/if}
 					{/if}
+				</div>
+			{/if}
+			{#if picking && device.narrow && result}
+				{@const ha = result.areas.filter((a) => st.selected.includes(a.id)).reduce((s, a) => s + a.ha, 0)}
+				<div class="actionbar" role="region" aria-label="Flächen fürs Windradlabor">
+					<div class="ab-t">
+						<b>Flächen fürs Windradlabor</b>
+						<span>{st.selected.length ? `${st.selected.length} Fläche${st.selected.length > 1 ? 'n' : ''} · ${Math.round(ha).toLocaleString('de-AT')} ha` : 'Restflächen auf der Karte antippen'}</span>
+					</div>
+					<button class="primary" disabled={!st.selected.length} onclick={toWind}>OK</button>
+					<button class="sec" onclick={() => (picking = false)}>Abbrechen</button>
 				</div>
 			{/if}
 			{#if pickCard}
@@ -753,7 +850,15 @@
 
 		{#if st.stage === 'area' && result && !device.narrow}
 			<aside class="right">
-				<AreaResults {st} {result} {loadMs} />
+				<AreaResults
+					{st}
+					{result}
+					{loadMs}
+					{picking}
+					onWind={startPicking}
+					onOk={toWind}
+					onCancel={() => (picking = false)}
+				/>
 			</aside>
 		{/if}
 	</div>
@@ -1146,6 +1251,41 @@
 	}
 	.pad {
 		padding: 0.8rem;
+	}
+	.actionbar {
+		position: fixed;
+		left: 8px;
+		right: 8px;
+		bottom: calc(var(--sheet-h, 0px) + 10px);
+		z-index: 30;
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		background: #eff6ff;
+		border: 1px solid #bfdbfe;
+		border-radius: 14px;
+		padding: 8px 10px;
+		box-shadow: 0 4px 18px rgba(0, 0, 0, 0.15);
+	}
+	.ab-t {
+		flex: 1;
+		display: grid;
+		font-size: 12px;
+		color: #4b5563;
+	}
+	.ab-t b {
+		color: var(--text-dark, #1a1a2e);
+	}
+	.actionbar button {
+		min-height: 44px;
+		padding: 0 14px;
+	}
+	.actionbar .sec {
+		border: 1px solid #cbd5e1;
+		background: #fff;
+		border-radius: 8px;
+		font-size: 13px;
+		color: #334155;
 	}
 	.pick.docked {
 		position: fixed;

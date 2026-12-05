@@ -9,13 +9,16 @@
 	let { getShared, onClose }: { getShared: () => Shared; onClose: () => void } = $props();
 
 	const s0 = getShared();
+	let withTurbines = $state(s0.stage === 'wind');
+	const hasTurbines = s0.turbines.some((t) => !t.existing);
 	let url = $state('');
 	let copied = $state(false);
 	let err = $state<string | null>(null);
 	const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 
 	$effect(() => {
-		encodeShare(s0)
+		const w = withTurbines;
+		encodeShare(s0, w)
 			.then((code) => (url = `${location.origin}${base}/flaechenlabor#s=${code}`))
 			.catch((e) => (err = String(e)));
 	});
@@ -32,7 +35,7 @@
 	}
 	async function share() {
 		try {
-			await navigator.share({ title: 'Winddashboard Flächenlabor', url });
+			await navigator.share({ title: 'Winddashboard Labor', url });
 		} catch {
 			/* abgebrochen */
 		}
@@ -45,13 +48,16 @@
 <button class="scrim" aria-label="Schließen" onclick={onClose}></button>
 <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="labor-share-h">
 	<div class="head">
-		<h2 id="labor-share-h">Flächenlabor teilen</h2>
+		<h2 id="labor-share-h">Labor teilen</h2>
 		<button class="x" aria-label="Schließen" onclick={onClose}>✕</button>
 	</div>
 	<p class="note">
-		Der Link enthält Gebiet, Einstellungen und gezeichnete Flächen. Wer ihn öffnet, sieht diesen
+		Der Link enthält Gebiet, Einstellungen und gezeichnete Flächen{withTurbines ? ' sowie die Windräder' : ''}. Wer ihn öffnet, sieht diesen
 		Stand; Änderungen danach ändern den Link nicht.
 	</p>
+	{#if hasTurbines || s0.stage === 'wind'}
+		<label class="chk"><input type="checkbox" bind:checked={withTurbines} /> Windräder mit teilen</label>
+	{/if}
 	{#if err}
 		<p class="warn">Link konnte nicht erstellt werden: {err}</p>
 	{:else}
@@ -114,6 +120,11 @@
 	.note {
 		margin: 0;
 		color: #4b5563;
+	}
+	.chk {
+		display: flex;
+		gap: 0.4rem;
+		align-items: center;
 	}
 	textarea {
 		width: 100%;

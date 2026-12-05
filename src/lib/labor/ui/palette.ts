@@ -56,6 +56,10 @@ export const REST_LINE = '#1d4ed8';
 export const DIFF_GAINED: RGBA = [22, 163, 74, 200]; // #16a34a
 export const DIFF_LOST: RGBA = [220, 38, 38, 200]; // #dc2626
 export const DIFF_SAME: RGBA = REST_RGBA;
+/** Stufe 2 über der blauen Fläche: zu wenig Wind (grau), Lee (orange), gesperrt (rot). */
+export const WIND_LOW: RGBA = [175, 175, 175, 150];
+export const WIND_LEE: RGBA = [235, 140, 40, 160];
+export const WIND_BLOCKED: RGBA = [150, 30, 30, 140];
 
 export const css = (c: RGBA, alpha?: number) => `rgba(${c[0]},${c[1]},${c[2]},${(alpha ?? c[3] / 255).toFixed(2)})`;
 /** Volle Deckkraft für kleine Farbfelder (wie die Legende im Dashboard). */
