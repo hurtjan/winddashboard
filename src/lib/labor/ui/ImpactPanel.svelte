@@ -45,6 +45,11 @@
 	} = $props();
 
 	let busy = $state(false);
+	/** Schatten: grobes Ergebnis steht, 25 m wird nachgerechnet */
+	let refining = $state(false);
+	let lastFineMs = 0;
+	let coarseMs = 0;
+	const coarsePointer = () => typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
 	let error = $state('');
 	let tip = $state<{ x: number; y: number; at: ImpactAt } | null>(null);
 	let alive = true;
@@ -65,31 +70,45 @@
 			return;
 		}
 		busy = true;
+		refining = false;
 		error = '';
 		try {
-			const r = await client.request(
-				{
-					type: 'impact-field',
-					kind,
-					turbines: $state.snapshot(own) as Turbine[],
-					noise: $state.snapshot(noise) as NoiseSettings,
-					shadow: $state.snapshot(shadow) as ShadowSettings,
-					existing: $state.snapshot(existing) as ExistingSel
-				},
-				'impact-field'
-			);
-			if (!alive || my !== seq || !r.field) return;
-			await showImpact(map, r.field);
-			if (!alive) {
-				hideImpact(map);
-				return;
+			// Schatten ist teuer: erst grob (50 m) zeigen, dann 25 m nachreichen. Nur wenn die letzte
+			// Rechnung lang war (> 1,5 s) oder auf dem Handy noch keine bekannt ist.
+			const slow = lastFineMs > 0 ? lastFineMs > 1500 : coarsePointer();
+			let coarse = kind === 'schatten' && slow;
+			for (;;) {
+				const r = await client.request(
+					{
+						type: 'impact-field',
+						kind,
+						turbines: $state.snapshot(own) as Turbine[],
+						noise: $state.snapshot(noise) as NoiseSettings,
+						shadow: $state.snapshot(shadow) as ShadowSettings,
+						existing: $state.snapshot(existing) as ExistingSel,
+						coarse
+					},
+					'impact-field'
+				);
+				if (!alive || my !== seq || !r.field) return;
+				await showImpact(map, r.field);
+				if (!alive || my !== seq) {
+					if (!alive) hideImpact(map);
+					return;
+				}
+				stats = r.field.stats;
+				tip = null;
+				if (kind === 'schatten' && r.field.stats.cs === 25) lastFineMs = Math.max(r.field.stats.ms, 1) + (coarse ? coarseMs : 0);
+				if (!coarse || r.field.stats.cs === 25) break;
+				coarseMs = r.field.stats.ms;
+				refining = true;
+				coarse = false;
+				await new Promise((res) => setTimeout(res, 30)); // Seite zeichnen lassen
 			}
-			stats = r.field.stats;
-			tip = null;
 		} catch (e) {
 			if (my === seq) error = String((e as Error).message ?? e).split('\n')[0];
 		} finally {
-			if (my === seq) busy = false;
+			if (my === seq) busy = refining = false;
 		}
 	}
 
@@ -117,6 +136,7 @@
 			const oe = e.originalEvent as MouseEvent;
 			const min = kind === 'schatten' ? 0 : r.at.anzeige === 'zuwachs' ? 0.05 : 20;
 			tip = alive && r.at.value != null && r.at.value > min ? { x: oe.clientX, y: oe.clientY, at: r.at } : null;
+			if (!tip && touchTap) tipMsg = 'Hier kein Wert (unter der Schwelle)';
 		} finally {
 			hoverBusy = false;
 		}
@@ -125,11 +145,36 @@
 		if (nx) hover(nx);
 	}
 	const out = () => (tip = null);
+	let touchTap = false;
+	let tipMsg = $state('');
+	/** Finger: Antippen zeigt den Wert (WindStage feuert 'impacttap'), bleibt bis zum nächsten Tippen oder Verschieben */
+	async function tap(e: MapMouseEvent) {
+		touchTap = true;
+		tipMsg = '';
+		await hover(e);
+		touchTap = false;
+		if (tipMsg) {
+			const oe = e.originalEvent as MouseEvent;
+			tipX = oe.clientX;
+			tipY = oe.clientY;
+		}
+	}
+	let tipX = 0;
+	let tipY = 0;
+	const clear = () => ((tip = null), (tipMsg = ''));
+	/** Tooltip im Fenster halten, am Finger über dem Finger */
+	const place = (x: number, y: number) => {
+		const w = typeof window === 'undefined' ? 390 : window.innerWidth;
+		const touch = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
+		return { left: touch ? Math.max(Math.min(150, w / 2), Math.min(w - Math.min(150, w / 2), x)) : Math.max(6, Math.min(w - 6, x + 14)), top: touch ? Math.max(6, y - 24) : y + 14, flip: touch };
+	};
 
 	onMount(() => {
 		map.on('mousemove', hover);
 		map.on('click', hover);
 		map.on('mouseout', out);
+		map.on('impacttap' as never, tap as never);
+		map.on('movestart', clear);
 	});
 	onDestroy(() => {
 		alive = false;
@@ -137,6 +182,8 @@
 		map.off('mousemove', hover);
 		map.off('click', hover);
 		map.off('mouseout', out);
+		map.off('impacttap' as never, tap as never);
+		map.off('movestart', clear);
 		hideImpact(map);
 	});
 </script>
@@ -147,7 +194,7 @@
 	{#if !own.length}
 		Noch keine Windräder gesetzt.
 	{:else if busy}
-		<span class="spin" aria-hidden="true"></span> Rechne für {own.length} {own.length === 1 ? 'Windrad' : 'Windräder'} …
+		<span class="spin" aria-hidden="true"></span> {refining ? 'Grob (50 m) gezeigt, verfeinere auf 25 m' : `Rechne für ${own.length} ${own.length === 1 ? 'Windrad' : 'Windräder'}`} …
 	{:else if error}
 		<span class="warn">Fehler: {error}</span>
 	{:else if stats}
@@ -171,8 +218,13 @@
 	</table>
 {/if}
 
+{#if tipMsg}
+	{@const q = place(tipX, tipY)}
+	<div class="tip" class:flip={q.flip} style:left="{q.left}px" style:top="{q.top}px">{tipMsg}</div>
+{/if}
 {#if tip}
-	<div class="tip" style:left="{tip.x + 14}px" style:top="{tip.y + 14}px">
+	{@const q = place(tip.x, tip.y)}
+	<div class="tip" class:flip={q.flip} style:left="{q.left}px" style:top="{q.top}px">
 		{#if tip.at.kind === 'laerm' && tip.at.anzeige === 'zuwachs'}
 			<b>+{fmt(tip.at.value ?? 0)} dB</b> durch eigene · gesamt {fmt(tip.at.total ?? 0)} dB(A)
 		{:else if tip.at.kind === 'laerm'}
@@ -247,6 +299,14 @@
 		border-radius: 3px;
 		white-space: nowrap;
 		font-variant-numeric: tabular-nums;
+	}
+	.tip.flip {
+		transform: translate(-50%, -100%);
+		font-size: 12px;
+		padding: 4px 8px;
+		line-height: 1.3;
+		white-space: normal;
+		max-width: min(300px, calc(100vw - 12px));
 	}
 	.part {
 		opacity: 0.85;

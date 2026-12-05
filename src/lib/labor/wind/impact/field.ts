@@ -137,7 +137,9 @@ export class ImpactModel {
 	/** Bestandsanlagen (OSM) im Umkreis des Gebiets, EPSG:31287 */
 	existing: [number, number][] = [];
 	/** letztes Schattenergebnis vor der Anzeige (Umschalten h/Jahr ↔ min/Tag ohne neue Rechnung) */
-	private rawShadow: { key: string; r: ShadowResult } | null = null;
+	private rawShadow: { key: string; cs: number; r: ShadowResult } | null = null;
+	/** letzte Rechnung im 25-m-Raster (bleibt, wenn zwischendurch grob gerechnet wird) */
+	private rawFine: { key: string; cs: number; r: ShadowResult } | null = null;
 	/** Hintergrund L95 (dB) je Punkt, sobald es Daten gibt (Schnittstelle, noch ohne Datei) */
 	background: ((x: number, y: number) => number | null) | null = null;
 
@@ -331,23 +333,30 @@ export class ImpactModel {
 		return clone(res);
 	}
 
-	async shadow(turbines: Turbine[], s: ShadowSettings, ctl: Ctl = {}, sel: ExistingSel = ALL_EXISTING): Promise<ImpactField | null> {
+	/**
+	 * `coarse`: erst grob (50 m, ≈ 4× schneller) – nur wenn das 25-m-Ergebnis nicht
+	 * schon vorliegt; `stats.cs` sagt, was geliefert wurde.
+	 */
+	async shadow(turbines: Turbine[], s: ShadowSettings, ctl: Ctl = {}, sel: ExistingSel = ALL_EXISTING, coarse = false): Promise<ImpactField | null> {
 		const key = this.key('schatten', turbines, s, sel);
 		this.lastShadow = { turbines, s, sel };
 		const hit = this.fieldCache.get(key);
 		if (hit) return clone(hit);
 		const t0 = performance.now();
 		const sun = this.sunTable();
-		const cs = this.own(turbines).length <= SHADOW_MAX_25 ? 25 : 50;
+		const rawKeyOf = (c: number) => this.key('schatten-roh', turbines, [c, !!s.bestand], s.bestand ? sel : undefined);
+		let cs = this.own(turbines).length <= SHADOW_MAX_25 ? 25 : 50;
+		if (coarse && cs === 25 && this.rawFine?.key !== rawKeyOf(25)) cs = 50;
+		const rawKey = rawKeyOf(cs);
 		const { g, z } = this.ground(cs);
 		const src = this.shadowSources(turbines, s, sel);
-		const rawKey = this.key('schatten-roh', turbines, [cs, !!s.bestand], s.bestand ? sel : undefined);
-		let r = this.rawShadow?.key === rawKey ? this.rawShadow.r : null;
+		let r = this.rawShadow?.key === rawKey ? this.rawShadow.r : cs === 25 && this.rawFine?.key === rawKey ? this.rawFine.r : null;
 		if (!r) {
 			r = await shadowField(g, z, src, sun, { aborted: ctl.aborted, tick: ctl.tick, exNearOwn: true });
 			if (!r) return null;
-			this.rawShadow = { key: rawKey, r };
 		}
+		this.rawShadow = { key: rawKey, cs, r };
+		if (cs === 25) this.rawFine = this.rawShadow;
 		const exN = r.exUsed;
 		const hours = s.anzeige === 'stunden';
 		const v = new Float32Array(g.w * g.h);
@@ -373,7 +382,8 @@ export class ImpactModel {
 				exAvail: sel.mode === 'keine' ? 0 : this.existingIn(sel, SHADOW_RANGE, { pts: this.own(turbines), d: EX_SHADOW_NEAR + SHADOW_RANGE }).length
 			}
 		};
-		this.fieldCache.set(key, res);
+		// grobes Ergebnis nicht merken: sonst käme es statt der feinen Rechnung aus dem Cache
+		if (cs === 25 || !coarse) this.fieldCache.set(key, res);
 		trimCache(this.fieldCache);
 		return clone(res);
 	}
@@ -427,8 +437,9 @@ export class ImpactModel {
 		const sun = this.sunTable();
 		// Bestand wie im Feld nur, wo eigene Anlagen Schatten werfen können (Maske der letzten Rechnung)
 		const raw = this.rawShadow?.r;
-		const mc = Math.floor((x - g.x0) / g.cs), mr = Math.floor((g.y0 - y) / g.cs);
-		const inReach = !!raw?.exMask && raw.exMask[mr * g.w + mc] === 1;
+		const rg = this.grid(this.rawShadow?.cs ?? NOISE_CELL);
+		const mc = Math.floor((x - rg.x0) / rg.cs), mr = Math.floor((rg.y0 - y) / rg.cs);
+		const inReach = !!raw?.exMask && raw.exMask[mr * rg.w + mc] === 1;
 		const src = this.shadowSources(turbines, s, sel).filter((so) => !so.ex || inReach);
 		// Sichtprüfung mit demselben Gelände wie das Feld (Zellwert im 25-m-Gitter)
 		const { g: g25, z: z25 } = this.ground(25);

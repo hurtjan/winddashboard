@@ -750,6 +750,12 @@
 		const tap = ([px, py]: [number, number], own: string | null) => {
 			const l = map.unproject([px, py]);
 			const [x, y] = toLambert(l.lng, l.lat);
+			if (impactTab && !own) {
+				// Reiter Lärm/Schatten: Tippen zeigt den Wert an der Stelle (kein Setzen)
+				const r = el.getBoundingClientRect();
+				map.fire('impacttap' as never, { point: { x: px, y: py }, lngLat: l, originalEvent: { clientX: px + r.left, clientY: py + r.top } } as never);
+				return;
+			}
 			if (tmode === 'bestand') {
 				const ex = nearestTurbine(px, py, false);
 				if (ex) toggleExisting(ex.slice(3));
@@ -1678,7 +1684,7 @@
 		onBack={() => c.back()}
 		onCancel={() => c.cancel()}
 	/>
-{:else if device.touch && info}
+{:else if device.touch && info && !impactTab}
 	<!-- Am Finger: was Tippen auf der Karte tut -->
 	<div class="tmodes" role="radiogroup" aria-label="Tippen auf der Karte">
 		{#each TMODES as [k, l] (k)}

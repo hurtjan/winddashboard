@@ -15,6 +15,17 @@ Platzierung und Optimierer (kommt später). Modellrechnung, kein Gutachten.
   Potenzialfläche ist so lange ausgeblendet.
 - Unter der Maus (bzw. beim Antippen): Wert am Punkt und Beitrag je Anlage
   (Nummer wie in der Anlagentabelle).
+- Handy (Finger): Antippen der Karte im Reiter Lärm/Schatten zeigt den Wert
+  (Fenster über dem Finger, bleibt bis zum nächsten Tippen oder Verschieben der
+  Karte); es wird nichts gesetzt (Event `impacttap` aus `WindStage.tap`). Die
+  Leiste Setzen/Auswählen/… ist in diesen Reitern ausgeblendet; eine eigene
+  Anlage antippen wählt sie weiter aus (langes Drücken zieht sie).
+- Schatten **zweistufig**: Ist die letzte 25-m-Rechnung länger als 1,5 s (oder
+  noch unbekannt und der Zeiger grob, also Handy), zeigt der Reiter zuerst das
+  50-m-Raster (`coarse`, ≈ 2,4× schneller) und rechnet danach 25 m nach
+  (Status „Grob (50 m) gezeigt, verfeinere auf 25 m“). Liegt 25 m schon vor,
+  wird sofort das feine Ergebnis geliefert. Rechnung im Worker, die Seite
+  bleibt bedienbar.
 - Einstellungen stehen in `WindSettings.noise` / `.shadow`, werden mit dem
   Szenario gespeichert und im Teilen-Link mitgegeben (fehlen sie, gelten die
   Vorgaben; ältere Links bleiben gültig).
@@ -206,7 +217,12 @@ Die +3 dB der Bodendämpfung werden zum Teil von der stärkeren Luftdämpfung de
 - Schatten mit viel Bestand bleibt teuer (Parndorf 5,5 s am Desktop): Die
   Kosten sind die beschatteten Zelle-Zeitschritte selbst (≈ 117 Mio. bei 98
   Bestandsanlagen); weniger ginge nur mit gröberem Raster oder Zeitschritt
-  (z. B. erst 50 m, dann 25 m nachreichen – offen, gehört zur Handy-Prüfung).
+  (erst 50 m, dann 25 m nachreichen: umgesetzt, s. o.; mit Bestand bleibt die
+  Gesamtzeit gleich, das grobe Bild kommt früher).
+- Handy-Messung (390 × 844, Parndorf, 9 Anlagen, ohne Bestand; Desktop-CPU,
+  Chromium-CPU-Drosselung wirkt nicht auf Web Worker, daher ×4 nur
+  hochgerechnet): Lärm 0,14 s (≈ 0,6 s); Schatten 1,7 s fein (≈ 7 s), grob
+  nach ≈ 0,75 s (≈ 3 s), 25 m danach nach insgesamt ≈ 2,7 s (≈ 11 s).
 
 ## Quellen
 

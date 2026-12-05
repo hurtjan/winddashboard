@@ -18,7 +18,7 @@ export type Request =
 	/** Wind an einem Punkt (EPSG:31287) für die Anzeige unter der Maus */
 	| { type: 'wind-at'; job: number; x: number; y: number }
 	/** Lärm- bzw. Schattenfeld der eigenen Anlagen (nur Anzeige); neuere Aufträge brechen ältere ab */
-	| { type: 'impact-field'; job: number; kind: ImpactKind; turbines: Turbine[]; noise: NoiseSettings; shadow: ShadowSettings; existing?: ExistingSel }
+	| { type: 'impact-field'; job: number; kind: ImpactKind; turbines: Turbine[]; noise: NoiseSettings; shadow: ShadowSettings; existing?: ExistingSel; coarse?: boolean }
 	/** Wert und Beitrag je Anlage an einem Punkt (EPSG:31287), zur letzten Rechnung */
 	| { type: 'impact-at'; job: number; kind: ImpactKind; x: number; y: number }
 	| { type: 'cancel'; job: number };

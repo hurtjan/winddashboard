@@ -212,7 +212,7 @@ self.onmessage = async (ev: MessageEvent<Request>) => {
 						? null
 						: msg.kind === 'laerm'
 							? await impact.noise(msg.turbines, msg.noise, ctl, msg.existing)
-							: await impact.shadow(msg.turbines, msg.shadow, ctl, msg.existing);
+							: await impact.shadow(msg.turbines, msg.shadow, ctl, msg.existing, msg.coarse);
 				post({ type: 'impact-field', job, field: f }, f ? f.pieces.map((p) => p.rgba.buffer) : []);
 				break;
 			}
