@@ -92,6 +92,8 @@ export interface NoiseSource {
 	lw: number;
 	/** Bestandsanlage (nur für die getrennte Anzeige) */
 	ex?: boolean;
+	/** eigene Reichweite (m), sonst opts.dmax bzw. NOISE_DMAX */
+	dmax?: number;
 }
 
 /** Σ_j 10^((ΔL_j − α_j·d/1000)/10): Spektrum nach Luftdämpfung (linear, relativ). */
@@ -201,13 +203,14 @@ export function noiseField(
 	src: NoiseSource[],
 	opts: { dmax?: number; shield?: (ShieldGrid | null)[] } = {}
 ): Float32Array {
-	const dmax = opts.dmax ?? NOISE_DMAX;
+	const dmaxAll = opts.dmax ?? NOISE_DMAX;
 	const tab = specTable();
 	const tmax = tab.length - 2;
 	const E = new Float64Array(g.w * g.h);
 	for (let i = 0; i < src.length; i++) {
 		const s = src[i];
 		const sh = opts.shield?.[i] ?? null;
+		const dmax = Math.min(dmaxAll, s.dmax ?? Infinity);
 		const w0 = 10 ** ((s.lw - 11 - A_GR) / 10);
 		const c0 = Math.max(0, Math.floor((s.x - dmax - g.x0) / g.cs));
 		const c1 = Math.min(g.w, Math.ceil((s.x + dmax - g.x0) / g.cs));

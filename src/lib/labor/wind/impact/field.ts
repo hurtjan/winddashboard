@@ -31,6 +31,25 @@ export const NOISE_CELL = 25;
 /** Schatten: immer 25-m-Raster wie Lärm (Rechnung läuft in Teilen, abbrechbar) */
 export const SHADOW_MAX_25 = Infinity;
 export const NOISE_LEVELS = [35, 40, 45];
+/** Zuwachs durch die eigenen Windräder (dB): Isolinien */
+export const GAIN_LEVELS = [1, 3];
+/** Zuwachs nur, wo der Gesamtpegel mindestens so hoch ist (unterste Lärmklasse) */
+export const GAIN_MIN_TOTAL = 28;
+/** Zuwachs bei fehlendem Bestand im Umkreis (Anzeige gekappt) */
+const GAIN_CAP = 60;
+/**
+ * Reichweite des Bestands beim Lärm (m): Eine Bestandsanlage (104 dB(A))
+ * liefert in 5 km noch ≈ 13 dB(A), weit unter der untersten Farbklasse
+ * (28 dB(A)); auch 10 solche Anlagen zusammen nur ≈ 23 dB(A).
+ */
+export const EX_NOISE_DMAX = 5000;
+/**
+ * Bestand beim Schatten: nur auf Zellen gerechnet, die eine eigene Anlage
+ * beschatten kann (shadow.ts ownFootprint, liegt innerhalb SHADOW_RANGE um
+ * die eigenen Anlagen); vorab zählen nur Bestandsanlagen bis
+ * EX_SHADOW_NEAR + SHADOW_RANGE (4 km) um eine eigene Anlage.
+ */
+export const EX_SHADOW_NEAR = SHADOW_RANGE;
 export const SHADOW_LEVELS_H = [10, 30, 60];
 export const SHADOW_LEVELS_MIN = [30];
 export const ZUSCHLAG_DB = 2;
@@ -62,6 +81,15 @@ export const NOISE_CLASSES: Cls[] = [
 	{ lo: 40, rgba: [227, 26, 28, 180], label: '40–42' },
 	{ lo: 42, rgba: [153, 0, 51, 180], label: '42–45' },
 	{ lo: 45, rgba: [110, 110, 110, 70], label: '≥ 45 dB(A) nahe Anlage' }
+];
+
+/** Zuwachs durch die eigenen Windräder gegenüber dem Bestand allein (dB) */
+export const GAIN_CLASSES: Cls[] = [
+	{ lo: 0.5, rgba: [199, 233, 192, 120], label: '0,5–1' },
+	{ lo: 1, rgba: [254, 217, 118, 160], label: '1–3' },
+	{ lo: 3, rgba: [253, 141, 60, 175], label: '3–6' },
+	{ lo: 6, rgba: [227, 26, 28, 180], label: '6–10' },
+	{ lo: 10, rgba: [128, 0, 64, 180], label: '≥ 10 dB (Bestand kaum hörbar)' }
 ];
 
 export const SHADOW_CLASSES_H: Cls[] = [
@@ -168,9 +196,10 @@ export class ImpactModel {
 
 	/**
 	 * Geltende Bestandsanlagen (wie bei Abstand und Nachlauf: alle außer den
-	 * einzeln ignorierten, oder keine), soweit näher als reach am Feldgitter.
+	 * einzeln ignorierten, oder keine), soweit näher als reach am Feldgitter
+	 * und – mit near – höchstens near.d von einer der Anlagen near.pts.
 	 */
-	existingIn(sel: ExistingSel, reach: number): [number, number][] {
+	existingIn(sel: ExistingSel, reach: number, near?: { pts: { x: number; y: number }[]; d: number }): [number, number][] {
 		if (sel.mode === 'keine') return [];
 		const ign = new Set(sel.ignored);
 		const g = this.grid(NOISE_CELL);
@@ -178,23 +207,43 @@ export class ImpactModel {
 		return this.existing.filter(([x, y]) => {
 			if (ign.has(existingKey(x, y))) return false;
 			const dx = Math.max(g.x0 - x, 0, x - x1), dy = Math.max(y1 - y, 0, y - g.y0);
-			return Math.hypot(dx, dy) <= reach;
+			if (Math.hypot(dx, dy) > reach) return false;
+			return !near || near.pts.some((p) => Math.hypot(p.x - x, p.y - y) <= near.d);
 		});
 	}
 
 	noiseSources(turbines: Turbine[], s: NoiseSettings, sel: ExistingSel = ALL_EXISTING): NoiseSource[] {
 		const lw = lwaAt(s.ws) + (s.zuschlag ? ZUSCHLAG_DB : 0);
 		const own = this.own(turbines).map((t) => ({ x: t.x, y: t.y, z: this.terrain(t.x, t.y) + TURBINE.hubM, lw }));
-		if (s.bestand === false) return own;
-		const ex = this.existingIn(sel, NOISE_DMAX).map(([x, y]) => ({ x, y, z: this.terrain(x, y) + EXISTING.hubM, lw: EXISTING.lwa, ex: true }));
+		if (!s.bestand) return own;
+		const ex = this.existingIn(sel, EX_NOISE_DMAX).map(([x, y]) => ({
+			x,
+			y,
+			z: this.terrain(x, y) + EXISTING.hubM,
+			lw: EXISTING.lwa,
+			ex: true,
+			dmax: EX_NOISE_DMAX
+		}));
 		return [...own, ...ex];
 	}
 
 	shadowSources(turbines: Turbine[], s: ShadowSettings = { anzeige: 'stunden' }, sel: ExistingSel = ALL_EXISTING): ShadowSource[] {
-		const own = this.own(turbines).map((t) => ({ x: t.x, y: t.y, z: this.terrain(t.x, t.y) + TURBINE.hubM }));
+		const mine = this.own(turbines);
+		const own = mine.map((t) => ({ x: t.x, y: t.y, z: this.terrain(t.x, t.y) + TURBINE.hubM }));
 		if (!s.bestand) return own;
-		const ex = this.existingIn(sel, SHADOW_RANGE).map(([x, y]) => ({ x, y, z: this.terrain(x, y) + EXISTING.hubM, R: EXISTING.rotorM / 2, ex: true }));
+		const ex = this.existingIn(sel, SHADOW_RANGE, { pts: mine, d: EX_SHADOW_NEAR + SHADOW_RANGE }).map(([x, y]) => ({
+			x,
+			y,
+			z: this.terrain(x, y) + EXISTING.hubM,
+			R: EXISTING.rotorM / 2,
+			ex: true
+		}));
 		return [...own, ...ex];
+	}
+
+	/** Bestandsanlagen in Reichweite des Lärmfelds (unabhängig vom Schalter) */
+	existingAvail(sel: ExistingSel): number {
+		return this.existingIn(sel, EX_NOISE_DMAX).length;
 	}
 
 	private key(kind: string, turbines: Turbine[], s: unknown, sel?: ExistingSel) {
@@ -218,15 +267,30 @@ export class ImpactModel {
 		if (s.gelaende) {
 			shield = [];
 			for (const so of src) {
-				shield.push(shieldGrid(g, zr, so, this.terrain));
+				shield.push(shieldGrid(g, zr, so, this.terrain, { dmax: Math.min(SHIELD_DMAX, so.dmax ?? Infinity) }));
 				if (ctl.tick) {
 					await ctl.tick();
 					if (ctl.aborted?.()) return null;
 				}
 			}
 		}
-		let L = noiseField(g, zr, src, { shield });
 		let note: string | undefined;
+		let shown: NoiseSettings['anzeige'] = s.anzeige;
+		let L: Float32Array;
+		if (s.anzeige === 'zuwachs' && exN) {
+			// Zuwachs = L(eigene + Bestand) − L(Bestand) = 10·lg(1 + 10^((L_eigene − L_Bestand)/10))
+			const io = src.map((so, i) => (so.ex ? -1 : i)).filter((i) => i >= 0);
+			const ie = src.map((so, i) => (so.ex ? i : -1)).filter((i) => i >= 0);
+			const Lo = noiseField(g, zr, io.map((i) => src[i]), { shield: shield && io.map((i) => shield![i]) });
+			const Le = noiseField(g, zr, ie.map((i) => src[i]), { shield: shield && ie.map((i) => shield![i]) });
+			L = gainField(Lo, Le);
+		} else {
+			if (s.anzeige === 'zuwachs') {
+				shown = 'pegel';
+				note = s.bestand ? 'Kein Bestand in Reichweite – angezeigt wird der Pegel der eigenen Windräder.' : 'Zuwachs nur mit „Bestand einrechnen“ – angezeigt wird der Pegel.';
+			}
+			L = noiseField(g, zr, src, { shield });
+		}
 		if (s.anzeige === 'zusatz') {
 			if (!this.background) note = 'Hintergrunddaten fehlen noch – angezeigt wird der Pegel der Windräder.';
 			else {
@@ -243,18 +307,23 @@ export class ImpactModel {
 		}
 		let max = -Infinity;
 		for (let i = 0; i < L.length; i++) if (L[i] > max) max = L[i];
+		const gain = shown === 'zuwachs';
+		const classes = gain ? GAIN_CLASSES : NOISE_CLASSES;
+		const levels = gain ? GAIN_LEVELS : NOISE_LEVELS;
 		const res: ImpactField = {
 			kind: 'laerm',
-			pieces: [render(g, L, NOISE_CLASSES, NOISE_CLASSES[0].lo)],
-			lines: NOISE_LEVELS.map((lv) => ({ level: lv, label: `${lv} dB`, coords: toWgs(isolines(g, L, lv)) })),
+			pieces: [render(g, L, classes, classes[0].lo)],
+			lines: levels.map((lv) => ({ level: lv, label: gain ? `+${lv} dB` : `${lv} dB`, coords: toWgs(isolines(g, L, lv)) })),
 			stats: {
 				ms: performance.now() - t0,
 				cs: g.cs,
 				cells: g.w * g.h,
 				max: Number.isFinite(max) ? max : 0,
-				areaKm2: NOISE_LEVELS.map((lv) => ({ level: lv, km2: countAbove(L, lv) * (g.cs * g.cs) / 1e6 })),
+				areaKm2: levels.map((lv) => ({ level: lv, km2: countAbove(L, lv) * (g.cs * g.cs) / 1e6 })),
 				note,
-				exN
+				exN,
+				exAvail: this.existingAvail(sel),
+				anzeige: shown
 			}
 		};
 		this.fieldCache.set(key, res);
@@ -272,14 +341,14 @@ export class ImpactModel {
 		const cs = this.own(turbines).length <= SHADOW_MAX_25 ? 25 : 50;
 		const { g, z } = this.ground(cs);
 		const src = this.shadowSources(turbines, s, sel);
-		const exN = src.filter((so) => so.ex).length;
 		const rawKey = this.key('schatten-roh', turbines, [cs, !!s.bestand], s.bestand ? sel : undefined);
 		let r = this.rawShadow?.key === rawKey ? this.rawShadow.r : null;
 		if (!r) {
-			r = await shadowField(g, z, src, sun, { aborted: ctl.aborted, tick: ctl.tick });
+			r = await shadowField(g, z, src, sun, { aborted: ctl.aborted, tick: ctl.tick, exNearOwn: true });
 			if (!r) return null;
 			this.rawShadow = { key: rawKey, r };
 		}
+		const exN = r.exUsed;
 		const hours = s.anzeige === 'stunden';
 		const v = new Float32Array(g.w * g.h);
 		let max = 0;
@@ -300,7 +369,8 @@ export class ImpactModel {
 				cells: g.w * g.h,
 				max,
 				areaKm2: levels.map((lv) => ({ level: lv, km2: countAbove(v, lv) * (cs * cs) / 1e6 })),
-				exN
+				exN,
+				exAvail: sel.mode === 'keine' ? 0 : this.existingIn(sel, SHADOW_RANGE, { pts: this.own(turbines), d: EX_SHADOW_NEAR + SHADOW_RANGE }).length
 			}
 		};
 		this.fieldCache.set(key, res);
@@ -324,7 +394,7 @@ export class ImpactModel {
 			const parts: { id: string; v: number }[] = [];
 			src.forEach((so, i) => {
 				const h = Math.hypot(so.x - x, so.y - y);
-				if (h > NOISE_DMAX) return;
+				if (h > (so.dmax ?? NOISE_DMAX)) return;
 				const d = Math.max(Math.hypot(h, so.z - zr), 1);
 				const z = s.gelaende && h <= SHIELD_DMAX ? detour(this.terrain, so.x, so.y, so.z, x, y, zr, 100) : -1;
 				const l = levelOne(so.lw, d, z);
@@ -338,18 +408,28 @@ export class ImpactModel {
 			});
 			const db = (e: number) => (e > 0 ? 10 * Math.log10(e) : null);
 			let value = db(eOwn + eEx);
+			parts.sort((a, b) => b.v - a.v);
+			const base = { kind, parts, own: exN ? db(eOwn) : undefined, ex: exN ? db(eEx) : undefined, exN };
+			if (s.anzeige === 'zuwachs' && s.bestand && exN) {
+				const total = value;
+				const gv = total == null || total < GAIN_MIN_TOTAL ? null : gainOf(eOwn, eEx);
+				return { ...base, value: gv, total, anzeige: 'zuwachs' };
+			}
 			if (value != null && s.anzeige === 'zusatz' && this.background) {
 				const b = this.background(x, y);
 				value = b == null ? null : zusatz(value, b);
 			}
-			parts.sort((a, b) => b.v - a.v);
-			return { kind, value, parts, own: exN ? db(eOwn) : undefined, ex: exN ? db(eEx) : undefined, exN };
+			return { ...base, value, anzeige: s.anzeige === 'zuwachs' ? 'pegel' : s.anzeige };
 		}
 		if (!this.lastShadow) return { kind, value: null, parts: [] };
 		const { turbines, s, sel } = this.lastShadow;
 		const ts = this.own(turbines);
 		const sun = this.sunTable();
-		const src = this.shadowSources(turbines, s, sel);
+		// Bestand wie im Feld nur, wo eigene Anlagen Schatten werfen können (Maske der letzten Rechnung)
+		const raw = this.rawShadow?.r;
+		const mc = Math.floor((x - g.x0) / g.cs), mr = Math.floor((g.y0 - y) / g.cs);
+		const inReach = !!raw?.exMask && raw.exMask[mr * g.w + mc] === 1;
+		const src = this.shadowSources(turbines, s, sel).filter((so) => !so.ex || inReach);
 		// Sichtprüfung mit demselben Gelände wie das Feld (Zellwert im 25-m-Gitter)
 		const { g: g25, z: z25 } = this.ground(25);
 		const terr = (px: number, py: number) => {
@@ -368,6 +448,28 @@ export class ImpactModel {
 }
 
 export const SHADOW_INFO = { R: SHADOW_R, rangeM: SHADOW_RANGE };
+
+/** Zuwachs (dB) aus den Energien der eigenen Anlagen und des Bestands. */
+export function gainOf(eOwn: number, eEx: number): number {
+	if (!(eOwn > 0)) return 0;
+	if (!(eEx > 0)) return GAIN_CAP;
+	return Math.min(GAIN_CAP, 10 * Math.log10(1 + eOwn / eEx));
+}
+
+/**
+ * Zuwachsfeld aus den Pegeln der eigenen Anlagen (Lo) und des Bestands (Le):
+ * L_gesamt − L_Bestand. Nur wo der Gesamtpegel ≥ GAIN_MIN_TOTAL, sonst −∞.
+ */
+export function gainField(Lo: Float32Array, Le: Float32Array): Float32Array {
+	const out = new Float32Array(Lo.length);
+	for (let i = 0; i < Lo.length; i++) {
+		const eo = Lo[i] > -Infinity ? 10 ** (Lo[i] / 10) : 0;
+		const ee = Le[i] > -Infinity ? 10 ** (Le[i] / 10) : 0;
+		const tot = eo + ee;
+		out[i] = tot > 0 && 10 * Math.log10(tot) >= GAIN_MIN_TOTAL ? gainOf(eo, ee) : -Infinity;
+	}
+	return out;
+}
 
 function countAbove(v: Float32Array, lv: number) {
 	let n = 0;

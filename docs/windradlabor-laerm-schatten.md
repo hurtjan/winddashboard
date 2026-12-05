@@ -75,8 +75,10 @@ L       = 10·lg Σ_j 10^(L_j/10), energetisch über alle Anlagen
 Die +3 dB der Bodendämpfung werden zum Teil von der stärkeren Luftdämpfung der
 1–4-kHz-Oktaven aufgezehrt (mit 2 dB Zuschlag: 45,65 bzw. 38,76 dB(A)).
 
-- **Bestand einrechnen** (Schalter, Vorgabe an; Vorbelastung gehört in jede
-  Prognose): die Bestandsanlagen aus OSM (grau auf der Karte), genau die, die
+- **Bestand einrechnen** (Schalter, Vorgabe **aus** seit 12/2026 – neue
+  Windräder sollen typisch dort stehen, wo noch keine sind; ältere Teilen-Links
+  mit ausdrücklich gesetztem Wert behalten ihn, Links ohne Lärmeinstellungen
+  bekommen die neue Vorgabe): die Bestandsanlagen aus OSM (grau auf der Karte), genau die, die
   auch für Abstand und Nachlauf gelten – „Bestandsanlagen berücksichtigen“ aus
   ⇒ keine, einzeln ignorierte (rot umrandet) ⇒ nicht dabei. Typ unbekannt,
   daher Ersatzwerte `EXISTING`: **L_WA 104 dB(A), Nabe 100 m** (Rotor 90 m
@@ -85,8 +87,22 @@ Die +3 dB der Bodendämpfung werden zum Teil von der stärkeren Luftdämpfung de
   Naben 80–138 m und L_WA bei Nennleistung etwa 102–105 dB(A); 104 dB(A) ist
   das obere Mittel (ohne Zuschlag, ohne Abhängigkeit vom Wind-Regler).
   Herstellerwerte wurden nicht je Anlage geprüft. Unter der Maus: Gesamtpegel,
-  eigene und Bestand getrennt, Beiträge je eigener Anlage. Gerechnet werden
-  Bestandsanlagen bis 10 km um das Feld.
+  eigene und Bestand getrennt, Beiträge je eigener Anlage. Gerechnet wird jede
+  Bestandsanlage nur bis **5 km** (`EX_NOISE_DMAX`; eine Anlage liefert dort
+  ≈ 13 dB(A), zehn zusammen ≈ 23 dB(A) – unter der untersten Farbklasse
+  28 dB(A)); eigene Anlagen weiter bis 10 km. Geladen werden ohnehin nur
+  Bestandsanlagen bis ≈ 3 km um das Gebiet.
+- Anzeige **Zuwachs durch eigene Windräder** (nur mit „Bestand einrechnen“;
+  ohne Bestand in Reichweite sind Schalter und Auswahl ausgegraut mit
+  Hinweis):
+  `ΔL = L(eigene + Bestand) − L(Bestand) = 10·lg(1 + 10^((L_eigene − L_Bestand)/10))`
+  je Zelle, nur wo der Gesamtpegel ≥ 28 dB(A) ist (darunter durchsichtig);
+  ohne Bestandsbeitrag gekappt auf 60 dB. Farbklassen 0,5 / 1 / 3 / 6 /
+  ≥ 10 dB, Isolinien +1 und +3 dB (+3 dB = doppelte Schallenergie, ≥ 10 dB =
+  Bestand dort kaum mehr hörbar). Unter der Maus: Zuwachs, Gesamtpegel,
+  eigene und Bestand getrennt. Rechnung: zwei Felder (eigene, Bestand) statt
+  einem, gleiche Kosten. Steht `anzeige: 'zuwachs'` ohne Bestand im Link,
+  wird der Pegel mit Hinweis gezeigt.
 - Schalter **Geländeabschirmung** (Vorgabe aus, im Interimsverfahren für WEA
   üblicherweise nicht angesetzt): je Anlage auf einem 100-m-Gitter bis 6 km der
   Umweg `z` über die höchste Geländekante (Abtastung 100 m), je Oktave
@@ -136,9 +152,21 @@ Die +3 dB der Bodendämpfung werden zum Teil von der stärkeren Luftdämpfung de
   die Blatttiefe der V172 ist nicht öffentlich belegt.
 - **Bestand einrechnen** (Schalter, Vorgabe aus – Laufzeit wächst mit der
   Zahl der Anlagen, und der Bestand ist meist schon über Abschaltautomatiken
-  geregelt): gleiche Auswahl wie beim Lärm, Nabe 100 m, Rotor 90 m (R = 45 m),
-  Bestandsanlagen bis 2 km um das Feld. Unter der Maus: gesamt, eigene und
-  Bestand getrennt (je h/Jahr, gleichzeitiger Schatten einmal).
+  geregelt): gleiche Auswahl wie beim Lärm, Nabe 100 m, Rotor 90 m (R = 45 m).
+  Unter der Maus: gesamt, eigene und Bestand getrennt (je h/Jahr,
+  gleichzeitiger Schatten einmal).
+- **Reichweite des Bestands** (Beschleunigung): Der Bestand zählt nur dort,
+  wo auch die eigenen Windräder Schatten werfen können – nur dort ist die
+  Gesamtbelastung eine Frage des neuen Projekts. Diese Zellen bestimmt eine
+  Grobrechnung der eigenen Anlagen (`ownFootprint`: 100-m-Raster, Rotor und
+  Reichweite um 100 m vergrößert, Gelände = Minimum je Grobzelle, ohne
+  Sichtprüfung, danach um eine Grobzelle erweitert; ≈ 0,1 s). Vorab zählen
+  nur Bestandsanlagen bis 4 km (2 × 2 km) um eine eigene Anlage; davon
+  entfallen die, deren 2-km-Umkreis keine solche Zelle erreicht (z. B. weit
+  südlich, wohin die eigenen keinen Schatten werfen). Außerhalb dieser Zellen
+  zeigt die Karte nur die eigenen Anlagen (dort ohnehin 0). Parndorf: statt
+  167 werden 98 Bestandsanlagen gerechnet, und nur im Schattenbereich der
+  eigenen.
 - Gleichzeitiger Schatten mehrerer Anlagen zählt einmal (je Zelle der letzte
   gezählte Schritt). Ausgabe h/Jahr und längster Tag (min/Tag); Umschalten
   ohne neue Rechnung.
@@ -156,8 +184,9 @@ Die +3 dB der Bodendämpfung werden zum Teil von der stärkeren Luftdämpfung de
 | Node: Lärm, 20 Anlagen, 14 × 14 km (314 000 Zellen à 25 m) | 0,27 s | 0,16–0,19 s |
 | … mit Geländeabschirmung | 0,52 s | 0,68–0,77 s |
 | Node: Schatten, 20 Anlagen, hügelig (±150 m), 25 m | 2,3 s | 4,5 s (Sichtprüfung findet hier kaum Verdeckung; ≈ 1,9×) |
-| Browser, Parndorf, 9 Anlagen: Lärm | 0,18 s | 0,07 s; mit 167 Bestandsanlagen 0,65 s |
-| Browser, Parndorf, 9 Anlagen: Schatten 25 m | 1,27 s | 1,64 s; mit 167 Bestandsanlagen 11 s |
+| Browser, Parndorf, 9 Anlagen: Lärm | 0,18 s | 0,07–0,2 s; mit 167 Bestandsanlagen 0,65 s → 0,29 s (Bestand bis 5 km), Zuwachs 0,35 s |
+| Browser, Parndorf, 9 Anlagen: Schatten 25 m | 1,27 s | 1,64–1,7 s; mit Bestand 11 s → 5,5 s (98 statt 167 Anlagen, nur im Schattenbereich der eigenen) |
+| Node, Parndorf (echte Bestandslage, Gelände ±20 m): Schatten mit Bestand | 11,1 s | 5,1 s (Kreis 2 km um die eigenen statt Grobrechnung: 5,4 s) |
 | Sonnentabelle (einmal je Gebiet) | ≈ 40 ms | ≈ 40 ms |
 
 ## Grenzen
@@ -174,6 +203,10 @@ Die +3 dB der Bodendämpfung werden zum Teil von der stärkeren Luftdämpfung de
   Bewuchs/Gebäude. Sonnenstand für die Gebietsmitte (bei 20 km Gebiet
   ≈ 0,1° Fehler).
 - Keine Wirkung auf Platzierung und Optimierer.
+- Schatten mit viel Bestand bleibt teuer (Parndorf 5,5 s am Desktop): Die
+  Kosten sind die beschatteten Zelle-Zeitschritte selbst (≈ 117 Mio. bei 98
+  Bestandsanlagen); weniger ginge nur mit gröberem Raster oder Zeitschritt
+  (z. B. erst 50 m, dann 25 m nachreichen – offen, gehört zur Handy-Prüfung).
 
 ## Quellen
 
@@ -197,9 +230,9 @@ Die +3 dB der Bodendämpfung werden zum Teil von der stärkeren Luftdämpfung de
 |---|---|
 | `wind/impact/noise.ts` | Schallleistung, Ausbreitung, Feld, Abschirmung |
 | `wind/impact/sun.ts` | NOAA-Sonnenstand, Sonnentabelle |
-| `wind/impact/shadow.ts` | Schattenfeld, Punktrechnung |
+| `wind/impact/shadow.ts` | Schattenfeld, Punktrechnung, Grobmaske `ownFootprint` |
 | `wind/impact/contour.ts` | Isolinien (Marching Squares, verbunden) |
-| `wind/impact/field.ts` | `ImpactModel`: Gitter, Cache, Farbklassen, Hintergrund-Schnittstelle |
+| `wind/impact/field.ts` | `ImpactModel`: Gitter, Cache, Farbklassen, Zuwachs (`gainOf`, `gainField`), Reichweite des Bestands, Hintergrund-Schnittstelle |
 | `wind/impact/impact.test.ts` | Handrechnung, NOAA-Referenzen, Schattengeometrie, Laufzeit |
 | `worker/protocol.ts`, `labor.worker.ts` | `impact-field`, `impact-at` |
 | `ui/ImpactPanel.svelte`, `NoisePanel.svelte`, `ShadowPanel.svelte`, `impactLayer.ts` | Reiter und Kartenebene |

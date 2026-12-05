@@ -54,7 +54,15 @@ export interface ShadowOpts {
 	chunk?: number;
 	/** Sichtprüfung durch Gelände (Vorgabe an) */
 	visibility?: boolean;
+	/**
+	 * Bestandsanlagen (ex) nur auf Zellen rechnen, die eine eigene Anlage
+	 * beschatten kann (Grobrechnung, siehe ownFootprint). Ohne: überall.
+	 */
+	exNearOwn?: boolean;
 }
+
+/** Grobraster der Maske „von eigenen Anlagen beschattbar“ (Vielfaches der Zelle) */
+export const FOOTPRINT_F = 4;
 
 export interface ShadowResult {
 	/** beschattete Zeitschritte je Zelle (× stepMin = Minuten/Jahr) */
@@ -62,6 +70,10 @@ export interface ShadowResult {
 	/** höchste Zahl beschatteter Schritte an einem Tag */
 	maxDay: Uint16Array;
 	stepMin: number;
+	/** mit exNearOwn: Zellen, auf denen der Bestand gerechnet wurde (1) */
+	exMask?: Uint8Array;
+	/** tatsächlich gerechnete Bestandsanlagen */
+	exUsed: number;
 }
 
 /**
@@ -101,6 +113,28 @@ export async function shadowField(g: FieldGrid, zg: Float32Array, src: ShadowSou
 		tLo.push(lo + recvH);
 		tHi.push(hi + recvH);
 	}
+	// Bestand nur, wo eigene Anlagen Schatten werfen können: Maske + Spaltenbereich je Zeile
+	let mask: Uint8Array | null = null;
+	const mLo = new Int32Array(h).fill(w), mHi = new Int32Array(h).fill(-1);
+	const skip = new Uint8Array(src.length);
+	if (o.exNearOwn && src.some((s) => s.ex)) {
+		mask = await ownFootprint(g, zg, src.filter((s) => !s.ex), sun, { R: R0, rangeM: range, recvH });
+		if (!mask) mask = new Uint8Array(n);
+		for (let r = 0; r < h; r++)
+			for (let c = 0; c < w; c++)
+				if (mask[r * w + c]) {
+					if (c < mLo[r]) mLo[r] = c;
+					mHi[r] = c;
+				}
+		// Bestandsanlagen ohne Maskenzelle in Reichweite ganz auslassen
+		src.forEach((s, t) => {
+			if (!s.ex) return;
+			const r0 = Math.max(0, Math.floor((g.y0 - s.y - range) / cs)), r1 = Math.min(h - 1, Math.ceil((g.y0 - s.y + range) / cs));
+			const ca = Math.floor((s.x - range - g.x0) / cs), cb = Math.ceil((s.x + range - g.x0) / cs);
+			for (let r = r0; r <= r1; r++) if (mHi[r] >= 0 && mHi[r] >= ca && mLo[r] <= cb) return;
+			skip[t] = 1;
+		});
+	}
 	const cellOf = (x: number, y: number) => {
 		const c = Math.floor((x - g.x0) / cs);
 		const r = Math.floor((g.y0 - y) / cs);
@@ -137,6 +171,7 @@ export async function shadowField(g: FieldGrid, zg: Float32Array, src: ShadowSou
 		const tanh = sz / ch;
 		const day = sun.day[k];
 		for (let t = 0; t < src.length; t++) {
+			if (skip[t]) continue;
 			const s = src[t];
 			const R = s.R ?? R0;
 			const R2 = R * R;
@@ -168,7 +203,9 @@ export async function shadowField(g: FieldGrid, zg: Float32Array, src: ShadowSou
 			}
 			const rA = Math.max(0, Math.ceil((g.y0 - ymax) / cs - 0.5));
 			const rB = Math.min(h - 1, Math.floor((g.y0 - ymin) / cs - 0.5));
+			const msk = s.ex ? mask : null;
 			for (let r = rA; r <= rB; r++) {
+				if (msk && mHi[r] < 0) continue;
 				const dy = g.y0 - (r + 0.5) * cs - s.y;
 				// u = dx·ux + dy·uy ∈ [u0,u1]; v = dx·vx + dy·vy ∈ (−R, R)
 				let lo = -Infinity, hi = Infinity;
@@ -183,12 +220,16 @@ export async function shadowField(g: FieldGrid, zg: Float32Array, src: ShadowSou
 					hi = Math.min(hi, Math.max(a, b));
 				} else if (Math.abs(dy * vy) >= R) continue;
 				if (lo > hi) continue;
-				const cA = Math.max(0, Math.ceil((s.x + lo - g.x0) / cs - 0.5));
-				const cB = Math.min(w - 1, Math.floor((s.x + hi - g.x0) / cs - 0.5));
+				let cA = Math.max(0, Math.ceil((s.x + lo - g.x0) / cs - 0.5));
+				let cB = Math.min(w - 1, Math.floor((s.x + hi - g.x0) / cs - 0.5));
+				if (msk) {
+					if (cA < mLo[r]) cA = mLo[r];
+					if (cB > mHi[r]) cB = mHi[r];
+				}
 				const row = r * w;
 				for (let c = cA; c <= cB; c++) {
 					const j = row + c;
-					if (last[j] === k) continue;
+					if (last[j] === k || (msk && !msk[j])) continue;
 					const wx = s.x - (g.x0 + (c + 0.5) * cs), wy = -dy;
 					const h2 = wx * wx + wy * wy;
 					if (h2 > range2) continue;
@@ -211,7 +252,52 @@ export async function shadowField(g: FieldGrid, zg: Float32Array, src: ShadowSou
 		}
 	}
 	for (let j = 0; j < n; j++) if (dayCnt[j] > maxDay[j]) maxDay[j] = dayCnt[j];
-	return { steps, maxDay, stepMin: sun.stepMin };
+	return { steps, maxDay, stepMin: sun.stepMin, exMask: mask ?? undefined, exUsed: src.filter((s, t) => s.ex && !skip[t]).length };
+}
+
+/**
+ * Zellen, die eine der Anlagen src überhaupt beschatten kann (ohne
+ * Sichtprüfung): Rechnung auf einem um FOOTPRINT_F gröberen Raster mit um
+ * eine Grobzelle vergrößertem Rotor, danach um eine Grobzelle erweitert und
+ * auf das Feldraster übertragen. Gelände je Grobzelle = Minimum der Feinzellen
+ * (Schatten fällt dort am weitesten). Kostet ≈ 1/10 der Feinrechnung.
+ */
+export async function ownFootprint(
+	g: FieldGrid,
+	zg: Float32Array,
+	src: ShadowSource[],
+	sun: SunTable,
+	o: { R?: number; rangeM?: number; recvH?: number } = {}
+): Promise<Uint8Array | null> {
+	if (!src.length) return null;
+	const F = FOOTPRINT_F;
+	const C = g.cs * F;
+	const gc: FieldGrid = { x0: g.x0, y0: g.y0, cs: C, w: Math.ceil(g.w / F), h: Math.ceil(g.h / F) };
+	const zc = new Float32Array(gc.w * gc.h).fill(Infinity);
+	for (let r = 0; r < g.h; r++)
+		for (let c = 0; c < g.w; c++) {
+			const k = Math.floor(r / F) * gc.w + Math.floor(c / F);
+			if (zg[r * g.w + c] < zc[k]) zc[k] = zg[r * g.w + c];
+		}
+	const R0 = o.R ?? SHADOW_R;
+	const big = src.map((s) => ({ ...s, R: (s.R ?? R0) + C, ex: false }));
+	const rc = await shadowField(gc, zc, big, sun, { R: R0 + C, rangeM: (o.rangeM ?? SHADOW_RANGE) + C, recvH: o.recvH, visibility: false });
+	if (!rc) return null;
+	// um eine Grobzelle erweitern
+	const mc = new Uint8Array(gc.w * gc.h);
+	for (let r = 0; r < gc.h; r++)
+		for (let c = 0; c < gc.w; c++) {
+			if (!rc.steps[r * gc.w + c]) continue;
+			for (let dr = -1; dr <= 1; dr++)
+				for (let dc = -1; dc <= 1; dc++) {
+					const rr = r + dr, cc = c + dc;
+					if (rr >= 0 && cc >= 0 && rr < gc.h && cc < gc.w) mc[rr * gc.w + cc] = 1;
+				}
+		}
+	const m = new Uint8Array(g.w * g.h);
+	for (let r = 0; r < g.h; r++)
+		for (let c = 0; c < g.w; c++) m[r * g.w + c] = mc[Math.floor(r / F) * gc.w + Math.floor(c / F)];
+	return m;
 }
 
 /**

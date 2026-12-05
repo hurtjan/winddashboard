@@ -277,6 +277,7 @@ export function expand(o: unknown, pixelM: number, maxKm2 = MAX_AREA_KM2): Share
 			} else if (k === 'noise') {
 				// Lärm-Reiter (seit 12/2026); fehlt in älteren Links → Vorgaben
 				if (!isObj(v)) throw new ShareError('Ungültige Lärmeinstellungen im Link.');
+				// „bestand“ fehlt in Links von vor dem Schalter: Vorgabe (seit 12/2026 aus)
 				const n = { ...DEFAULT_NOISE };
 				if (v.ws !== undefined) n.ws = num(v.ws, 3, 10);
 				for (const b of ['zuschlag', 'gelaende', 'bestand'] as const)
@@ -284,7 +285,7 @@ export function expand(o: unknown, pixelM: number, maxKm2 = MAX_AREA_KM2): Share
 						if (typeof v[b] !== 'boolean') throw new ShareError('Ungültiger Wert im Link.');
 						n[b] = v[b] as boolean;
 					}
-				if (v.anzeige !== undefined) n.anzeige = oneOf(v.anzeige, ['pegel', 'zusatz'] as const);
+				if (v.anzeige !== undefined) n.anzeige = oneOf(v.anzeige, ['pegel', 'zusatz', 'zuwachs'] as const);
 				wind.noise = n;
 			} else if (k === 'shadow') {
 				if (!isObj(v)) throw new ShareError('Ungültige Schatteneinstellungen im Link.');

@@ -20,8 +20,8 @@ export async function showImpact(map: MlMap, f: ImpactField) {
 	L.setGeojson(map, LINES, L.fcOf(feats));
 	const before = map.getLayer('labor-turb-sel') ? 'labor-turb-sel' : map.getLayer('labor-turb-rotor') ? 'labor-turb-rotor' : undefined;
 	const levels = f.lines.map((l) => l.level);
-	// mittlere Linie kräftiger (40 dB bzw. 30 h)
-	const strong = levels.length === 3 ? levels[1] : levels[0];
+	// mittlere Linie kräftiger (40 dB bzw. 30 h; Zuwachs: 3 dB)
+	const strong = levels.length === 3 ? levels[1] : levels[levels.length - 1];
 	if (!map.getLayer(`${LINES}-halo`))
 		map.addLayer(
 			{ id: `${LINES}-halo`, type: 'line', source: LINES, paint: { 'line-color': '#ffffff', 'line-width': 3.2, 'line-opacity': 0.8 } },

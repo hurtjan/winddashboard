@@ -95,13 +95,17 @@ export interface NoiseSettings {
 	zuschlag: boolean;
 	/** Geländeabschirmung (Umweg über Geländekanten) */
 	gelaende: boolean;
-	/** Pegel der Windräder oder Zusatz zum Hintergrund (braucht Hintergrunddaten) */
-	anzeige: 'pegel' | 'zusatz';
-	/** Bestandsanlagen (OSM, Typ unbekannt) mit Ersatzwerten einrechnen; fehlt = an */
+	/**
+	 * Pegel der Windräder, Zusatz zum Hintergrund (braucht Hintergrunddaten)
+	 * oder Zuwachs durch die eigenen Windräder gegenüber dem Bestand allein
+	 * (braucht „bestand“)
+	 */
+	anzeige: 'pegel' | 'zusatz' | 'zuwachs';
+	/** Bestandsanlagen (OSM, Typ unbekannt) mit Ersatzwerten einrechnen; fehlt = aus (bis 12/2026 an) */
 	bestand?: boolean;
 }
 
-export const DEFAULT_NOISE: NoiseSettings = { ws: 10, zuschlag: true, gelaende: false, anzeige: 'pegel', bestand: true };
+export const DEFAULT_NOISE: NoiseSettings = { ws: 10, zuschlag: true, gelaende: false, anzeige: 'pegel', bestand: false };
 export const DEFAULT_SHADOW: ShadowSettings = { anzeige: 'stunden', bestand: false };
 
 export interface ShadowSettings {
@@ -131,6 +135,10 @@ export interface ImpactStats {
 	note?: string;
 	/** eingerechnete Bestandsanlagen */
 	exN?: number;
+	/** Bestandsanlagen in Reichweite (auch wenn nicht eingerechnet), für die Bedienung */
+	exAvail?: number;
+	/** tatsächlich angezeigte Größe (z. B. Pegel statt Zuwachs, wenn kein Bestand) */
+	anzeige?: NoiseSettings['anzeige'];
 }
 
 export interface ImpactField {
@@ -143,8 +151,12 @@ export interface ImpactField {
 
 export interface ImpactAt {
 	kind: ImpactKind;
-	/** Lärm: dB(A); Schatten: h/Jahr */
+	/** Lärm: dB(A) (bei Anzeige „zuwachs“: Zuwachs in dB); Schatten: h/Jahr */
 	value: number | null;
+	/** Lärm, Anzeige „zuwachs“: Gesamtpegel dB(A) */
+	total?: number | null;
+	/** Lärm: angezeigte Größe */
+	anzeige?: NoiseSettings['anzeige'];
 	/** Schatten: max. min/Tag */
 	value2?: number | null;
 	/** Beitrag je eigener Anlage (Lärm dB(A), Schatten h/Jahr), absteigend */

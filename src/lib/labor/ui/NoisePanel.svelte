@@ -2,9 +2,9 @@
 	/** Reiter „Lärm“: Pegel der eigenen Windräder je Zelle (Modellrechnung). */
 	import type { Map as MlMap } from 'maplibre-gl';
 	import type { LaborClient } from '../worker/client';
-	import { DEFAULT_NOISE, DEFAULT_SHADOW, type NoiseSettings, type Turbine, type ExistingSel } from '../wind/types';
+	import { DEFAULT_NOISE, DEFAULT_SHADOW, type ImpactStats, type NoiseSettings, type Turbine, type ExistingSel } from '../wind/types';
 	import { LWA_V172, lwaAt, RECEIVER_H } from '../wind/impact/noise';
-	import { EXISTING, legend, NOISE_CLASSES } from '../wind/impact/field';
+	import { EX_NOISE_DMAX, EXISTING, GAIN_CLASSES, GAIN_MIN_TOTAL, legend, NOISE_CLASSES } from '../wind/impact/field';
 	import ImpactPanel from './ImpactPanel.svelte';
 
 	let {
@@ -26,15 +26,26 @@
 	} = $props();
 
 	const s = $derived(noise ?? DEFAULT_NOISE);
-	const set = (p: Partial<NoiseSettings>) => onChange({ ...s, ...p });
+	const set = (p: Partial<NoiseSettings>) => {
+		const n = { ...s, ...p };
+		// Zuwachs gibt es nur mit Bestand
+		if (!n.bestand && n.anzeige === 'zuwachs') n.anzeige = 'pegel';
+		onChange(n);
+	};
+	let stats = $state<ImpactStats | null>(null);
+	/** kein Bestand in Reichweite (erst nach der ersten Rechnung bekannt) */
+	const noEx = $derived(existing.mode === 'keine' || stats?.exAvail === 0);
+	const exHint = $derived(existing.mode === 'keine' ? 'Bestand ist abgeschaltet' : stats?.exAvail === 0 ? 'kein Bestand in Reichweite' : '');
+	const gain = $derived(stats?.anzeige === 'zuwachs');
 	const lw = $derived(lwaAt(s.ws) + (s.zuschlag ? 2 : 0));
 	const fmt = (v: number, d = 1) => v.toLocaleString('de-AT', { minimumFractionDigits: d, maximumFractionDigits: d });
 	const CLASSES = legend(NOISE_CLASSES);
+	const GAIN = legend(GAIN_CLASSES);
 </script>
 
 <section>
 	<h3>Lärm</h3>
-	<ImpactPanel kind="laerm" {map} {client} {turbines} {existing} noise={s} shadow={DEFAULT_SHADOW} {paused} classes={CLASSES} unit="dB">
+	<ImpactPanel kind="laerm" {map} {client} {turbines} {existing} noise={s} shadow={DEFAULT_SHADOW} {paused} classes={gain ? GAIN : CLASSES} unit="dB" bind:stats>
 		<label class="row">
 			Wind in Nabenhöhe
 			<select value={s.ws} onchange={(e) => set({ ws: +(e.currentTarget as HTMLSelectElement).value })}>
@@ -44,28 +55,38 @@
 			</select>
 		</label>
 		<label class="chk"><input type="checkbox" checked={s.zuschlag} onchange={(e) => set({ zuschlag: (e.currentTarget as HTMLInputElement).checked })} /> Sicherheitszuschlag +2 dB</label>
-		<label class="chk"
-			><input type="checkbox" checked={s.bestand !== false} disabled={existing.mode === 'keine'} onchange={(e) => set({ bestand: (e.currentTarget as HTMLInputElement).checked })} />
-			Bestand einrechnen{existing.mode === 'keine' ? ' (Bestand ist abgeschaltet)' : ''}</label
+		<label class="chk" class:off={noEx}
+			><input type="checkbox" checked={!!s.bestand && !noEx} disabled={noEx} onchange={(e) => set({ bestand: (e.currentTarget as HTMLInputElement).checked })} />
+			Bestand einrechnen{exHint ? ` (${exHint})` : ''}</label
 		>
 		<label class="chk"><input type="checkbox" checked={s.gelaende} onchange={(e) => set({ gelaende: (e.currentTarget as HTMLInputElement).checked })} /> Geländeabschirmung</label>
 		<label class="row">
 			Anzeige
 			<select value={s.anzeige} onchange={(e) => set({ anzeige: (e.currentTarget as HTMLSelectElement).value as NoiseSettings['anzeige'] })}>
 				<option value="pegel">Pegel der Windräder</option>
+				<option value="zuwachs" disabled={!s.bestand || noEx}>Zuwachs durch eigene Windräder{noEx ? ` (${exHint})` : !s.bestand ? ' (nur mit Bestand)' : ''}</option>
 				<option value="zusatz" disabled>Zusatz zum Hintergrund (Daten fehlen noch)</option>
 			</select>
 		</label>
+		{#if !s.bestand || noEx}
+			<p class="small muted hint">„Zuwachs durch eigene Windräder“ {noEx ? `geht hier nicht: ${exHint}.` : 'braucht „Bestand einrechnen“.'}</p>
+		{/if}
 	</ImpactPanel>
 	<p class="small muted">
 		Rechnung wie in Schallprognosen nach dem Interimsverfahren (DIN ISO 9613-2 in Oktaven 63 Hz – 4 kHz, Bodendämpfung A<sub>gr</sub> = −3 dB, Luftdämpfung
 		bei 10 °C / 70 %, C<sub>met</sub> = 0{s.gelaende ? ', Abschirmung durch Gelände' : ', ohne Abschirmung'}); Oktavspektrum: LAI-Referenzspektrum.
-		Schallleistung {fmt(lw)} dB(A) je Anlage (V172, Mode PO7200{s.zuschlag ? ', +2 dB' : ''}), Nabe 150 m; Pegel {RECEIVER_H} m über Grund. Isolinien
-		35/40/45 dB(A).
+		Schallleistung {fmt(lw)} dB(A) je Anlage (V172, Mode PO7200{s.zuschlag ? ', +2 dB' : ''}), Nabe 150 m; Pegel {RECEIVER_H} m über Grund.{gain ? '' : ' Isolinien 35/40/45 dB(A).'}
 	</p>
-	{#if s.bestand !== false && existing.mode !== 'keine'}
+	{#if s.bestand && !noEx}
 		<p class="small muted">
-			Bestand (grau auf der Karte, ohne die rot umrandeten ignorierten): Typ unbekannt, angenommen {fmt(EXISTING.lwa)} dB(A), Nabe {EXISTING.hubM} m.
+			Bestand (grau auf der Karte, ohne die rot umrandeten ignorierten): Typ unbekannt, angenommen {fmt(EXISTING.lwa)} dB(A), Nabe {EXISTING.hubM} m; gerechnet
+			bis {EX_NOISE_DMAX / 1000} km.
+		</p>
+	{/if}
+	{#if gain}
+		<p class="small muted">
+			Zuwachs = Pegel mit eigenen Windrädern minus Pegel des Bestands allein (dB). Nur wo es gesamt mindestens {GAIN_MIN_TOTAL} dB(A) hat; +3 dB = doppelte
+			Schallenergie, ≥ 10 dB = Bestand dort kaum mehr hörbar. Isolinien +1 / +3 dB.
 		</p>
 	{/if}
 	<p class="small muted">
@@ -109,5 +130,11 @@
 		gap: 0.35rem;
 		font-size: 0.8rem;
 		margin-bottom: 0.3rem;
+	}
+	.chk.off {
+		color: #9aa0ad;
+	}
+	.hint {
+		margin-top: -0.1rem;
 	}
 </style>

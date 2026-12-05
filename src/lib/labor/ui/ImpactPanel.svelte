@@ -23,6 +23,7 @@
 		paused = false,
 		classes,
 		unit,
+		stats = $bindable(null),
 		children
 	}: {
 		kind: ImpactKind;
@@ -38,11 +39,12 @@
 		/** Legende: Farbe und Beschriftung je Klasse */
 		classes: { color: string; label: string }[];
 		unit: string;
+		/** letzte Kennzahlen (für die Bedienung im Reiter) */
+		stats?: ImpactStats | null;
 		children?: Snippet;
 	} = $props();
 
 	let busy = $state(false);
-	let stats = $state<ImpactStats | null>(null);
 	let error = $state('');
 	let tip = $state<{ x: number; y: number; at: ImpactAt } | null>(null);
 	let alive = true;
@@ -113,7 +115,8 @@
 			const [x, y] = toLambert(e.lngLat.lng, e.lngLat.lat);
 			const r = await client.request({ type: 'impact-at', kind, x, y }, 'impact-at');
 			const oe = e.originalEvent as MouseEvent;
-			tip = alive && r.at.value != null && r.at.value > (kind === 'laerm' ? 20 : 0) ? { x: oe.clientX, y: oe.clientY, at: r.at } : null;
+			const min = kind === 'schatten' ? 0 : r.at.anzeige === 'zuwachs' ? 0.05 : 20;
+			tip = alive && r.at.value != null && r.at.value > min ? { x: oe.clientX, y: oe.clientY, at: r.at } : null;
 		} finally {
 			hoverBusy = false;
 		}
@@ -170,7 +173,9 @@
 
 {#if tip}
 	<div class="tip" style:left="{tip.x + 14}px" style:top="{tip.y + 14}px">
-		{#if tip.at.kind === 'laerm'}
+		{#if tip.at.kind === 'laerm' && tip.at.anzeige === 'zuwachs'}
+			<b>+{fmt(tip.at.value ?? 0)} dB</b> durch eigene · gesamt {fmt(tip.at.total ?? 0)} dB(A)
+		{:else if tip.at.kind === 'laerm'}
 			<b>{fmt(tip.at.value ?? 0)} dB(A)</b>{tip.at.exN ? ' gesamt' : ''}
 		{:else}
 			<b>{fmt(tip.at.value ?? 0)} h/Jahr</b>{tip.at.exN ? ' gesamt' : ''} · max. {fmt(tip.at.value2 ?? 0, 0)} min/Tag

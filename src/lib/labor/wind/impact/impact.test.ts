@@ -19,7 +19,7 @@ import {
 import { refraction, sunPosition, sunTable, type SunTable } from './sun';
 import { shadowAt, shadowField } from './shadow';
 import { isolines } from './contour';
-import { ImpactModel, DEFAULT_NOISE, DEFAULT_SHADOW } from './field';
+import { ImpactModel, DEFAULT_NOISE, DEFAULT_SHADOW, gainOf, gainField, GAIN_MIN_TOTAL, EX_NOISE_DMAX } from './field';
 import { existingKey } from '../types';
 
 const RAD = Math.PI / 180;
@@ -316,10 +316,19 @@ describe('Bestandsanlagen im ImpactModel', () => {
 	const own = [{ id: 'a', x: 2000, y: -2000, locked: true }];
 	const exPos: [number, number] = [3000, -2000];
 
-	it('Lärm: Bestand eingerechnet (Vorgabe), getrennt im Tooltip; ignoriert/abgeschaltet/aus wirkt', async () => {
+	const ON = { ...DEFAULT_NOISE, bestand: true };
+
+	it('Vorgabe: Bestand bei Lärm und Schatten aus', () => {
+		expect(DEFAULT_NOISE.bestand).toBe(false);
+		expect(DEFAULT_SHADOW.bestand).toBe(false);
+	});
+
+	it('Lärm: Bestand eingerechnet, getrennt im Tooltip; ignoriert/abgeschaltet/aus wirkt', async () => {
 		const m = new ImpactModel(area, flat);
 		m.existing = [exPos, [90000, 90000]]; // zweite weit weg → nicht eingerechnet
-		const r = (await m.noise(own, DEFAULT_NOISE))!;
+		expect((await m.noise(own, DEFAULT_NOISE))!.stats.exN).toBe(0);
+		const r = (await m.noise(own, ON))!;
+		expect(r.stats.exAvail).toBe(1);
 		expect(r.stats.exN).toBe(1);
 		const at = m.at('laerm', 2500, -2000);
 		const hOwn = levelOne(107.8 + 2, Math.hypot(500, 145));
@@ -328,12 +337,68 @@ describe('Bestandsanlagen im ImpactModel', () => {
 		expect(at.ex!).toBeCloseTo(hEx, 3);
 		expect(at.value!).toBeCloseTo(energySum([hOwn, hEx]), 3);
 		expect(at.parts.map((p) => p.id)).toEqual(['a']);
-		await m.noise(own, DEFAULT_NOISE, {}, { mode: 'alle', ignored: [existingKey(...exPos)] });
+		await m.noise(own, ON, {}, { mode: 'alle', ignored: [existingKey(...exPos)] });
 		expect(m.at('laerm', 2500, -2000).value!).toBeCloseTo(hOwn, 3);
-		await m.noise(own, DEFAULT_NOISE, {}, { mode: 'keine', ignored: [] });
+		await m.noise(own, ON, {}, { mode: 'keine', ignored: [] });
 		expect(m.at('laerm', 2500, -2000).exN).toBe(0);
 		const off = (await m.noise(own, { ...DEFAULT_NOISE, bestand: false }))!;
 		expect(off.stats.exN).toBe(0);
+	});
+
+	it('Lärm: Bestand nur bis EX_NOISE_DMAX je Anlage', async () => {
+		const m = new ImpactModel(area, flat);
+		m.existing = [[-1900, -5900]];
+		await m.noise(own, ON);
+		// 6,3 km von der Bestandsanlage: zählt nicht mehr; 4,5 km: noch (≈ 15 dB(A))
+		const far = m.at('laerm', 3000, -2000);
+		expect(far.exN).toBe(0);
+		const near = m.at('laerm', 1500, -3000);
+		expect(near.exN).toBe(1);
+		expect(near.ex!).toBeGreaterThan(10);
+		expect(near.ex!).toBeLessThan(17);
+		expect(EX_NOISE_DMAX).toBe(5000);
+	});
+
+	it('Zuwachs: Handrechnung, Feld = Punkt, nur mit Bestand', async () => {
+		// gleich laut → +3,01 dB; eigene 10 dB leiser → +0,41 dB; ohne Bestand gekappt
+		expect(gainOf(1, 1)).toBeCloseTo(3.0103, 4);
+		expect(gainOf(0.1, 1)).toBeCloseTo(10 * Math.log10(1.1), 6);
+		expect(gainOf(0, 1)).toBe(0);
+		expect(gainOf(1, 0)).toBe(60);
+		const f = gainField(new Float32Array([40, 30, 20, -Infinity]), new Float32Array([40, 40, 20, 35]));
+		expect(f[0]).toBeCloseTo(3.0103, 3);
+		expect(f[1]).toBeCloseTo(10 * Math.log10(1.1), 3);
+		expect(f[2]).toBe(-Infinity); // gesamt 23 dB < GAIN_MIN_TOTAL
+		expect(f[3]).toBe(0);
+		expect(GAIN_MIN_TOTAL).toBe(28);
+
+		const m = new ImpactModel(area, flat);
+		m.existing = [exPos];
+		const r = (await m.noise(own, { ...ON, anzeige: 'zuwachs' }))!;
+		expect(r.stats.anzeige).toBe('zuwachs');
+		expect(r.lines.map((l) => l.level)).toEqual([1, 3]);
+		// Punkt in der Mitte zwischen beiden (500 m): Zuwachs = L_gesamt − L_Bestand
+		const at = m.at('laerm', 2500, -2000);
+		const hOwn = levelOne(107.8 + 2, Math.hypot(500, 145));
+		const hEx = levelOne(104, Math.hypot(500, 95));
+		expect(at.anzeige).toBe('zuwachs');
+		expect(at.total!).toBeCloseTo(energySum([hOwn, hEx]), 3);
+		expect(at.value!).toBeCloseTo(energySum([hOwn, hEx]) - hEx, 3);
+		// Feldzelle an derselben Stelle (Zellmitte 2512,5 / −2012,5) stimmt mit der Punktrechnung
+		const atC = m.at('laerm', 2512.5, -2012.5);
+		const g = m.grid(25);
+		const c = Math.floor((2512.5 - g.x0) / 25), rr = Math.floor((g.y0 + 2012.5) / 25);
+		const px = r.pieces[0];
+		expect(px.rgba[(rr * px.width + c) * 4 + 3]).toBeGreaterThan(0);
+		expect(atC.value!).toBeGreaterThan(3); // eigene lauter als Bestand → > 3 dB
+		// ohne Bestand: Pegel mit Hinweis
+		const p = (await m.noise(own, { ...DEFAULT_NOISE, anzeige: 'zuwachs' }))!;
+		expect(p.stats.anzeige).toBe('pegel');
+		expect(p.stats.note).toMatch(/Bestand/);
+		const none = new ImpactModel(area, flat);
+		const q = (await none.noise(own, { ...ON, anzeige: 'zuwachs' }))!;
+		expect(q.stats.anzeige).toBe('pegel');
+		expect(q.stats.exAvail).toBe(0);
 	});
 
 	it('Schatten: Bestand nur mit Schalter', async () => {
@@ -346,6 +411,26 @@ describe('Bestandsanlagen im ImpactModel', () => {
 		expect(b.stats.areaKm2[0].km2).toBeGreaterThan(a.stats.areaKm2[0].km2);
 		const at = m.at('schatten', 3000, -1750);
 		expect(at.ex!).toBeGreaterThan(0);
+	});
+
+	it('Schatten: Bestand nur, wo eigene Anlagen Schatten werfen können', async () => {
+		const m = new ImpactModel(area, flat);
+		// 1 km östlich (zählt); 3,8 km südlich (erreicht nur Zellen > 1,8 km südlich der eigenen
+		// Anlage; dorthin wirft diese keinen Schatten → ausgelassen); 6 km östlich (vorab weg)
+		m.existing = [exPos, [2000, -5800], [8000, -2000]];
+		const b = (await m.shadow(own, { ...DEFAULT_SHADOW, bestand: true }))!;
+		expect(b.stats.exAvail).toBe(2);
+		expect(b.stats.exN).toBe(1);
+		// nördlich der Bestandsanlage, 700 m von der eigenen: mit Bestand
+		expect(m.at('schatten', 3000, -1750).ex!).toBeGreaterThan(0);
+		// nördlich der südlichen Bestandsanlage: nicht gerechnet
+		const far = m.at('schatten', 2000, -5550);
+		expect(far.exN ?? 0).toBe(0);
+		// Feld mit Bestand gleich Feld nur mit der nahen Bestandsanlage
+		const m2 = new ImpactModel(area, flat);
+		m2.existing = [exPos];
+		const c = (await m2.shadow(own, { ...DEFAULT_SHADOW, bestand: true }))!;
+		expect(Array.from(b.pieces[0].rgba)).toEqual(Array.from(c.pieces[0].rgba));
 	});
 });
 
