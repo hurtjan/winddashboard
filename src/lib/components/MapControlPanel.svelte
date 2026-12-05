@@ -12,6 +12,8 @@
 	const groupTextColor = (c: string) => GROUP_TEXT[c.toLowerCase()] ?? c;
 
 	import { onMount } from "svelte";
+	import { laborSelect } from "$lib/stores/laborSelect";
+	import { device } from "$lib/labor/ui/device.svelte";
 	import {
 		expertMode,
 		vizMode,
@@ -350,6 +352,20 @@
 		<div class="border-t border-slate-100"></div>
 	{/if}
 
+	<!-- ── Flächenlabor (am großen Bildschirm; schmal: eigener Knopf unten) ── -->
+	{#if !device.narrow}
+		<!-- Kein Seitenwechsel: schaltet die Gebietswahl auf dieser Karte ein ((app)/+layout.svelte). -->
+		<button
+			onclick={() => laborSelect.set(true)}
+			class="flex items-center gap-2 px-3 py-2 text-left transition-colors hover:bg-slate-50 border-b border-slate-100 w-full"
+			style="color: var(--blue-sky-ink); font-size: 12px;"
+		>
+			<span class="flex-1 font-semibold">Flächenlabor</span>
+			<span class="text-slate-500" style="font-size: 11px;">eigene Annahmen testen</span>
+			<span aria-hidden="true">→</span>
+		</button>
+	{/if}
+
 	<!-- ── Details toggle row (always visible) ── -->
 	<div class="flex items-center">
 		<button
@@ -409,3 +425,14 @@
 		{/if}
 	</div>
 </div>
+
+<!-- Schmal (Telefon, Tablet hochkant): Flächenlabor als eigener Knopf unter der Legende -->
+{#if device.narrow}
+	<button
+		onclick={() => laborSelect.set(true)}
+		class="mt-2 flex items-center gap-2 rounded-2xl px-3 font-semibold"
+		style="background: white; border: 1px solid #e2e8f0; box-shadow: 0 2px 18px rgba(0,0,0,0.08); min-height: 44px; color: var(--blue-dark); font-size: 13px;"
+	>
+		Flächenlabor <span aria-hidden="true">→</span>
+	</button>
+{/if}

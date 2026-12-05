@@ -32,4 +32,6 @@
 	{@render children()}
 </div>
 
-<DonationBanner />
+{#if !$page.url.pathname.startsWith('/flaechenlabor')}
+	<DonationBanner />
+{/if}

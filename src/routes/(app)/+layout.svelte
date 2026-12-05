@@ -7,6 +7,10 @@
 	import SiteFooter from "$lib/components/SiteFooter.svelte";
 	import HexbinOverlay from "$lib/components/HexbinOverlay.svelte";
 	import MapControlPanel from "$lib/components/MapControlPanel.svelte";
+	import LaborSelect from "$lib/labor/ui/LaborSelect.svelte";
+	import { laborSelect } from "$lib/stores/laborSelect";
+	import { device } from "$lib/labor/ui/device.svelte";
+	import { mapInstance } from "$lib/stores/windStore";
 	import NoeMindestabstandNotice from "$lib/components/NoeMindestabstandNotice.svelte";
 	import Scrollytelling from "$lib/components/Scrollytelling.svelte";
 	import SearchBar from "$lib/components/SearchBar.svelte";
@@ -82,8 +86,14 @@
 		<MapTooltip info={hoverInfo} />
 
 		{#if !showStory}
-			<div class="absolute top-4 left-4 z-10">
-				<MapControlPanel />
+			<!-- Schmal: Gebietswahl als Leiste unten über der Suchleiste -->
+			<div class={$laborSelect && device.narrow ? "absolute left-2 right-2 bottom-12 z-30" : "absolute top-4 left-4 z-10"}>
+				<!-- Labor-Gebietswahl ersetzt die Legende, solange sie offen ist -->
+				{#if $laborSelect && $mapInstance}
+					<LaborSelect map={$mapInstance} onClose={() => laborSelect.set(false)} />
+				{:else}
+					<MapControlPanel />
+				{/if}
 			</div>
 			<!--
 				bottom-14 hält die Suchleiste frei, die über die Kartenunterkante ragt.

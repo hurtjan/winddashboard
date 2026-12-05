@@ -190,6 +190,19 @@ function download(canvas: HTMLCanvasElement, filename: string): Promise<void> {
 }
 
 export async function exportMapImage(map: MaplibreMap, opts: ExportOptions): Promise<void> {
+	const image = await renderMapImage(map, opts);
+	await download(image, opts.filename);
+}
+
+/**
+ * Wie exportMapImage, gibt aber das fertige Bild zurück (Labor: zeichnet
+ * Legende, Maßstab und Nordpfeil dazu). `scale` = Bildpixel je CSS-Pixel.
+ */
+export async function renderMapImage(
+	map: MaplibreMap,
+	opts: ExportOptions,
+	decorate?: (ctx: CanvasRenderingContext2D, scale: number) => void | Promise<void>,
+): Promise<HTMLCanvasElement> {
 	const container = map.getContainer();
 	const cssW = container.clientWidth;
 	const cssH = container.clientHeight;
@@ -209,8 +222,8 @@ export async function exportMapImage(map: MaplibreMap, opts: ExportOptions): Pro
 		await waitForIdle(map, 20_000);
 		const frame = await captureFrame(map);
 		const scale = frame.width / cssW;
-		const image = await compose(frame, scale, opts);
-		await download(image, opts.filename);
+		if (decorate) await decorate(frame.getContext('2d')!, scale);
+		return await compose(frame, scale, opts);
 	} finally {
 		internals._maxCanvasSize = prevMax;
 		map.setPixelRatio(null as unknown as number);

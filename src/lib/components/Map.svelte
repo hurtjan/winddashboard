@@ -46,6 +46,7 @@
 		TURBINE_MAX_ZOOM,
 	} from "$lib/config/tiles";
 	import type { Region } from "$lib/stores/windStore";
+	import { laborReturnView } from "$lib/stores/laborSelect";
 	import {
 		loadRegionStats,
 		statsForRegion,
@@ -1383,8 +1384,16 @@
 			// Highlight region that was set before the map finished loading (URL navigation)
 			const initialRegion = get(selectedRegion);
 			if (initialRegion) highlightRegion(initialRegion);
-			// Erst hier einpassen: jetzt steht die Containergröße fest.
-			else fitAustria();
+			else {
+				// Rückkehr aus dem Labor: im selben Ausschnitt bleiben.
+				const back = get(laborReturnView);
+				if (back) {
+					map.jumpTo(back);
+					laborReturnView.set(null);
+				}
+				// Erst hier einpassen: jetzt steht die Containergröße fest.
+				else fitAustria();
+			}
 			updateCenterInfo();
 		});
 
