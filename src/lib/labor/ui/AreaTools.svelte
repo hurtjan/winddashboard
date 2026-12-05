@@ -1,3 +1,8 @@
+<script lang="ts" module>
+	/** Auf-/Zu-Zustand von „Weitere Kriterien“, solange die Seite offen ist (überlebt Tab-/Layoutwechsel) */
+	const ui = $state({ more: false });
+</script>
+
 <script lang="ts">
 	import type { LaborMeta } from '../core/grid';
 	import type { Edit, EditKind, FamilyKey } from '../core/model';
@@ -13,7 +18,8 @@
 		toolBuffer = $bindable(),
 		onTool,
 		onDelete,
-		onLeave
+		onLeave,
+		onCollapse
 	}: {
 		st: LaborState;
 		meta: LaborMeta;
@@ -22,6 +28,8 @@
 		onTool: (t: ToolSpec | null) => void;
 		onDelete: (id: string) => void;
 		onLeave: () => void;
+		/** Desktop: Leiste einklappen */
+		onCollapse?: () => void;
 	} = $props();
 
 	const FAM_LABEL: Record<FamilyKey, string> = {
@@ -86,7 +94,7 @@
 
 	// --- Legende wie im Dashboard (MapControlPanel, Detailansicht) ---------
 	type Row = { key: string; label: string; color: string; src?: string; fam?: FamilyKey; fest?: string; eigen?: boolean };
-	const LEG_GROUPS = $derived.by(() => {
+	const LEG = $derived.by(() => {
 		const fest = (g: string): Row[] =>
 			meta.fest
 				.filter((f) => f.ausschluss && f.gruppe === g)
@@ -98,13 +106,24 @@
 			color: swatch(bandForFamily(s.key)),
 			src: swatch(srcRgbaForFamily(s.key))
 		}));
-		return [
+		const all = [...fams, ...fest('Mensch'), ...fest('Natur'), ...fest('Geografie')];
+		const by = (k: string) => all.find((r) => r.key === k);
+		// Oben: alles mit Regler, in dieser Reihenfolge (HiG-NÖ-Zonen direkt unter HiG)
+		const topKeys = ['fam:siedlung', 'fam:hig', 'hig_noe', ...['hang', 'wind', 'hoehe'].filter((k) => TH[k])];
+		const top = topKeys.map(by).filter((r): r is Row => !!r);
+		const inTop = new Set(top.map((r) => r.key));
+		const rest = [
 			{ g: 'Mensch', label: BAND_GROUPS.human.label, color: BAND_GROUPS.human.color, text: '#c2410c', rows: [...fams, ...fest('Mensch')] },
 			{ g: 'Natur', label: BAND_GROUPS.nature.label, color: BAND_GROUPS.nature.color, text: '#15803d', rows: fest('Natur') },
-			{ g: 'Geografie', label: BAND_GROUPS.terrain.label, color: BAND_GROUPS.terrain.color, text: '#57534e', rows: fest('Geografie') },
-			{ g: 'Eigen', label: 'Eigene Flächen', color: swatch(EIGEN_RGBA), text: '#be185d', rows: [{ key: 'eigen', eigen: true, label: 'Eigene Ausschlüsse', color: swatch(EIGEN_RGBA) }] }
-		];
+			{ g: 'Geografie', label: BAND_GROUPS.terrain.label, color: BAND_GROUPS.terrain.color, text: '#57534e', rows: fest('Geografie') }
+		]
+			.map((g) => ({ ...g, rows: g.rows.filter((r) => !inTop.has(r.key)) }))
+			.filter((g) => g.rows.length > 0);
+		const eigen: Row = { key: 'eigen', eigen: true, label: 'Eigene Ausschlüsse', color: swatch(EIGEN_RGBA) };
+		return { top, rest, eigen, restCount: rest.reduce((n, g) => n + g.rows.length, 0) };
 	});
+	/** Eingeklappte Zeilen, die ausgeschaltet oder bearbeitet sind */
+	const restChanged = $derived(LEG.rest.reduce((n, g) => n + g.rows.filter((r) => rowChanged(r)).length, 0));
 	// Eigene Ausschlüsse sind immer „an“ (Ausschalten = Edits löschen bzw. ↺)
 	const isOn = (r: Row) => (r.eigen ? true : r.fam ? !st.params.off?.[r.fam] : st.params.fest[r.key] !== false);
 	function setRow(r: Row, on: boolean) {
@@ -202,130 +221,156 @@
 	<button disabled={!st.canRedo} onclick={() => st.redo()} title="Wiederholen (⇧⌘Z / Strg+Y)" aria-label="Wiederholen">↷</button>
 	<span class="flex-1"></span>
 	<button class="txt" onclick={() => st.resetToDefault()} title="Alle Änderungen zurücksetzen">Zur Vorgabe</button>
+	{#if onCollapse}<button class="fold" onclick={onCollapse} title="Leiste einklappen" aria-label="Kriterien einklappen">‹</button>{/if}
 </div>
 
 <section class="legend">
 	<!-- Wie die Detail-Legende in MapControlPanel: Klick auf Zeile oder Farbfeld schaltet aus/ein.
-	     Rechts je Zeile: ＋/－ zeichnen, ↺ = nur diese Zeile zurück wie es war. -->
-	<div class="space-y-3">
-		{#each LEG_GROUPS as grp (grp.g)}
-			{@const allOff = grp.rows.every((r) => !isOn(r))}
-			{@const partial = !allOff && grp.rows.some((r) => !isOn(r))}
-			<div>
-				<button class="flex items-center gap-2 w-full mb-1.5 cursor-pointer" onclick={() => toggleGroup(grp.rows)}>
-					<span
-						class="w-3 h-3 rounded-sm flex-shrink-0 border border-black/10"
-						style="background:{allOff ? '#e2e8f0' : partial ? `linear-gradient(135deg,${grp.color} 50%,#e2e8f0 50%)` : grp.color};"
-					></span>
-					<span
-						class="font-bold uppercase flex-1 text-left"
-						style="font-size:11px;letter-spacing:0.12em;color:{allOff ? '#64748b' : grp.text};">{grp.label}</span
-					>
-				</button>
-				{#if grp.g === 'Mensch'}
-					<p class="key"><span class="w-3 h-3 rounded-sm border border-black/10 inline-flex items-center justify-center" style="background:{grp.rows[0].color};"><span class="srcdot" style="background:{grp.rows[0].src};"></span></span> dunkel = Quelle, hell = Abstand</p>
+	     Rechts je Zeile: ＋/－ zeichnen, ↺ = nur diese Zeile zurück wie es war.
+	     Oben die einstellbaren Kriterien (mit Regler), darunter eingeklappt alle übrigen. -->
+	{#snippet groupHead(label: string, color: string, text: string, rows: Row[])}
+		{@const allOff = rows.every((r) => !isOn(r))}
+		{@const partial = !allOff && rows.some((r) => !isOn(r))}
+		<button class="flex items-center gap-2 w-full mb-1.5 cursor-pointer" onclick={() => toggleGroup(rows)}>
+			<span
+				class="w-3 h-3 rounded-sm flex-shrink-0 border border-black/10"
+				style="background:{allOff ? '#e2e8f0' : partial ? `linear-gradient(135deg,${color} 50%,#e2e8f0 50%)` : color};"
+			></span>
+			<span class="font-bold uppercase flex-1 text-left" style="font-size:11px;letter-spacing:0.12em;color:{allOff ? '#64748b' : text};">{label}</span>
+		</button>
+	{/snippet}
+	{#snippet rows(list: Row[])}
+		<div class="space-y-1 pl-1">
+			{#each list as row (row.key)}
+				{@render legRow(row)}
+			{/each}
+		</div>
+	{/snippet}
+	{#snippet legRow(row: Row)}
+		{@const on = isOn(row)}
+		{@const active = rowTool(row)}
+		<div class="lrow flex items-start gap-1" class:active>
+			<button
+				class="flex items-start gap-2 flex-1 min-w-0 text-left {row.eigen ? 'cursor-default' : 'cursor-pointer'}"
+				aria-pressed={on}
+				title={row.eigen ? '' : on ? 'ausschalten' : 'einschalten'}
+				onclick={() => toggleRow(row)}
+			>
+				<!-- Familie: außen Zone (hell), innen Quelle (dunkel) -->
+				<span
+					class="w-3 h-3 rounded-sm flex-shrink-0 mt-0.5 border border-black/10 inline-flex items-center justify-center"
+					style="background:{on ? row.color : '#e2e8f0'};"
+					>{#if row.src}<span class="srcdot" style="background:{on ? row.src : '#94a3b8'};"></span>{/if}</span
+				>
+				<span class="leading-tight flex-1" style="font-size:11px;color:{on ? '#4b5563' : '#64748b'};"
+					>{row.fest && TH[row.fest] && thVal(row.fest) !== null ? TH[row.fest].text(thVal(row.fest)!) : row.label}</span
+				>
+				{#if row.fam && on}
+					{@const v = st.params.abstand[row.fam]}
+					<span class="leading-tight tabular-nums" style="font-size:11px;color:#1f2937;">{v === null ? defaultShort(row.fam) : `${v.toLocaleString('de-AT')} m`}</span>
 				{/if}
-				<div class="space-y-1 pl-1">
-					{#each grp.rows as row (row.key)}
-						{@const on = isOn(row)}
-						{@const active = rowTool(row)}
-						<div class="lrow flex items-start gap-1" class:active>
-							<button
-								class="flex items-start gap-2 flex-1 min-w-0 text-left {row.eigen ? 'cursor-default' : 'cursor-pointer'}"
-								aria-pressed={on}
-								title={row.eigen ? '' : on ? 'ausschalten' : 'einschalten'}
-								onclick={() => toggleRow(row)}
-							>
-								<!-- Familie: außen Zone (hell), innen Quelle (dunkel) -->
-								<span
-									class="w-3 h-3 rounded-sm flex-shrink-0 mt-0.5 border border-black/10 inline-flex items-center justify-center"
-									style="background:{on ? row.color : '#e2e8f0'};"
-									>{#if row.src}<span class="srcdot" style="background:{on ? row.src : '#94a3b8'};"></span>{/if}</span
-								>
-								<span class="leading-tight flex-1" style="font-size:11px;color:{on ? '#4b5563' : '#64748b'};"
-									>{row.fest && TH[row.fest] && thVal(row.fest) !== null ? TH[row.fest].text(thVal(row.fest)!) : row.label}</span
-								>
-								{#if row.fam && on}
-									{@const v = st.params.abstand[row.fam]}
-									<span class="leading-tight tabular-nums" style="font-size:11px;color:#1f2937;">{v === null ? defaultShort(row.fam) : `${v.toLocaleString('de-AT')} m`}</span>
-								{/if}
-							</button>
-							<span class="ctl" class:show={active || rowChanged(row)}>
-								{#if rowChanged(row)}
-									<button class="ib" title="Zurück wie es war (nur diese Zeile)" aria-label="{row.label} zurücksetzen" onclick={() => resetRow(row)}>↺</button>
-								{/if}
-								{#if row.fam}
-									<button class="ib" class:on={sameTool(tool, { kind: 'add', family: row.fam })} title="Fläche zeichnen, die als {row.label} zählt" aria-label="{row.label} hinzufügen" onclick={() => pick({ kind: 'add', family: row.fam })}>＋</button>
-									<button class="ib" class:on={sameTool(tool, { kind: 'remove', family: row.fam })} title="Fläche zeichnen, in der {row.label} nicht mehr zählt" aria-label="{row.label} entfernen" onclick={() => pick({ kind: 'remove', family: row.fam })}>－</button>
-								{:else if row.fest}
-									<button class="ib" class:on={sameTool(tool, { kind: 'release', fest: row.fest })} title="Fläche zeichnen, in der „{row.label}“ nicht ausschließt" aria-label="{row.label} aufheben" onclick={() => pick({ kind: 'release', fest: row.fest })}>－</button>
-								{:else if row.eigen}
-									<button class="ib" class:on={tool?.kind === 'exclude'} title="Eigenen Ausschluss zeichnen" aria-label="Eigenen Ausschluss zeichnen" onclick={() => pick({ kind: 'exclude' })}>＋</button>
-								{/if}
-							</span>
+			</button>
+			<span class="ctl" class:show={active || rowChanged(row)}>
+				{#if rowChanged(row)}
+					<button class="ib" title="Zurück wie es war (nur diese Zeile)" aria-label="{row.label} zurücksetzen" onclick={() => resetRow(row)}>↺</button>
+				{/if}
+				{#if row.fam}
+					<button class="ib" class:on={sameTool(tool, { kind: 'add', family: row.fam })} title="Fläche zeichnen, die als {row.label} zählt" aria-label="{row.label} hinzufügen" onclick={() => pick({ kind: 'add', family: row.fam })}>＋</button>
+					<button class="ib" class:on={sameTool(tool, { kind: 'remove', family: row.fam })} title="Fläche zeichnen, in der {row.label} nicht mehr zählt" aria-label="{row.label} entfernen" onclick={() => pick({ kind: 'remove', family: row.fam })}>－</button>
+				{:else if row.fest}
+					<button class="ib" class:on={sameTool(tool, { kind: 'release', fest: row.fest })} title="Fläche zeichnen, in der „{row.label}“ nicht ausschließt" aria-label="{row.label} aufheben" onclick={() => pick({ kind: 'release', fest: row.fest })}>－</button>
+				{:else if row.eigen}
+					<button class="ib" class:on={tool?.kind === 'exclude'} title="Eigenen Ausschluss zeichnen" aria-label="Eigenen Ausschluss zeichnen" onclick={() => pick({ kind: 'exclude' })}>＋</button>
+				{/if}
+			</span>
+		</div>
+		{#if active}
+			<div class="pl-5 pb-1">
+				{#if tool?.kind === 'exclude'}
+					<label class="flex items-center gap-1" style="font-size:11px;color:#4b5563;">
+						Abstand um die Fläche <input class="num" type="number" min="0" max="2000" step="25" bind:value={toolBuffer} /> m
+					</label>
+				{/if}
+				<p class="hint">{tool?.kind === 'add' ? 'Hinzufügen' : tool?.kind === 'remove' ? 'Entfernen' : tool?.kind === 'release' ? 'Aufheben' : 'Ausschließen'} · {HINT}</p>
+			</div>
+		{/if}
+		{#if row.fest && TH[row.fest] && on}
+			{@const th = TH[row.fest]}
+			{@const v = thVal(row.fest)}
+			<div class="pl-5 pb-1">
+				<input
+					class="w-full"
+					type="range"
+					min={th.min}
+					max={th.max}
+					step={th.step}
+					value={v ?? th.def}
+					style="accent-color:{row.color};height:14px;"
+					aria-label="Grenze {row.label}"
+					onpointerdown={startSlide}
+					onpointerup={endSlide}
+					onkeydown={startSlide}
+					onkeyup={endSlide}
+					oninput={(e) => setTh(row.fest!, +(e.currentTarget as HTMLInputElement).value)}
+				/>
+				<p class="leading-snug" style="font-size:11px;color:#64748b;">
+					{#if v === null}Vorgabe: {fmtN(th.def)}{th.unit}{:else}<button class="link" onclick={() => resetTh(row.fest!)}>zur Vorgabe</button> · gilt einheitlich im Gebiet{/if}
+				</p>
+			</div>
+		{/if}
+		{#if row.fam && on}
+			{@const s = SLIDERS.find((x) => x.key === row.fam)!}
+			{@const v = st.params.abstand[s.key]}
+			<div class="pl-5 pb-1">
+				<input
+					class="w-full"
+					type="range"
+					min="0"
+					max={s.max}
+					step={s.step}
+					value={v ?? defaultValue(s.key)}
+					style="accent-color:{row.color};height:14px;"
+					aria-label="Abstand {s.label}"
+					onpointerdown={startSlide}
+					onpointerup={endSlide}
+					onkeydown={startSlide}
+					onkeyup={endSlide}
+					oninput={(e) => setAbstand(s.key, +(e.currentTarget as HTMLInputElement).value)}
+				/>
+				<p class="leading-snug" style="font-size:11px;color:#64748b;">
+					{#if v === null}{defaultLabel(s.key)}{:else}<button class="link" onclick={() => resetAbstand(s.key)}>zur Vorgabe</button> · gilt einheitlich im Gebiet{/if}
+				</p>
+			</div>
+		{/if}
+	{/snippet}
+
+	<div class="space-y-3">
+		<div>
+			{@render groupHead('Einstellbare Kriterien', '#1e3689', '#1e3689', LEG.top)}
+			<p class="key"><span class="w-3 h-3 rounded-sm border border-black/10 inline-flex items-center justify-center" style="background:{LEG.top[0].color};"><span class="srcdot" style="background:{LEG.top[0].src};"></span></span> dunkel = Quelle, hell = Abstand</p>
+			{@render rows(LEG.top)}
+		</div>
+		<div>
+			{@render groupHead('Eigene Flächen', swatch(EIGEN_RGBA), '#be185d', [LEG.eigen])}
+			{@render rows([LEG.eigen])}
+		</div>
+		<div class="more">
+			<button class="morehead" aria-expanded={ui.more} onclick={() => (ui.more = !ui.more)}>
+				<span class="chev" class:open={ui.more}>▸</span>
+				<span class="flex-1 text-left">Weitere Kriterien ({LEG.restCount})</span>
+				{#if restChanged > 0}<span class="badge" title="In diesem Abschnitt ausgeschaltet oder bearbeitet">{restChanged} geändert</span>{/if}
+			</button>
+			{#if ui.more}
+				<div class="space-y-3 pt-2">
+					{#each LEG.rest as grp (grp.g)}
+						<div>
+							{@render groupHead(grp.label, grp.color, grp.text, grp.rows)}
+							{@render rows(grp.rows)}
 						</div>
-						{#if active}
-							<div class="pl-5 pb-1">
-								{#if tool?.kind === 'exclude'}
-									<label class="flex items-center gap-1" style="font-size:11px;color:#4b5563;">
-										Abstand um die Fläche <input class="num" type="number" min="0" max="2000" step="25" bind:value={toolBuffer} /> m
-									</label>
-								{/if}
-								<p class="hint">{tool?.kind === 'add' ? 'Hinzufügen' : tool?.kind === 'remove' ? 'Entfernen' : tool?.kind === 'release' ? 'Aufheben' : 'Ausschließen'} · {HINT}</p>
-							</div>
-						{/if}
-						{#if row.fest && TH[row.fest] && on}
-							{@const th = TH[row.fest]}
-							{@const v = thVal(row.fest)}
-							<div class="pl-5 pb-1">
-								<input
-									class="w-full"
-									type="range"
-									min={th.min}
-									max={th.max}
-									step={th.step}
-									value={v ?? th.def}
-									style="accent-color:{row.color};height:14px;"
-									aria-label="Grenze {row.label}"
-									onpointerdown={startSlide}
-									onpointerup={endSlide}
-									onkeydown={startSlide}
-									onkeyup={endSlide}
-									oninput={(e) => setTh(row.fest!, +(e.currentTarget as HTMLInputElement).value)}
-								/>
-								<p class="leading-snug" style="font-size:11px;color:#64748b;">
-									{#if v === null}Vorgabe: {fmtN(th.def)}{th.unit}{:else}<button class="link" onclick={() => resetTh(row.fest!)}>zur Vorgabe</button> · gilt einheitlich im Gebiet{/if}
-								</p>
-							</div>
-						{/if}
-						{#if row.fam && on}
-							{@const s = SLIDERS.find((x) => x.key === row.fam)!}
-							{@const v = st.params.abstand[s.key]}
-							<div class="pl-5 pb-1">
-								<input
-									class="w-full"
-									type="range"
-									min="0"
-									max={s.max}
-									step={s.step}
-									value={v ?? defaultValue(s.key)}
-									style="accent-color:{row.color};height:14px;"
-									aria-label="Abstand {s.label}"
-									onpointerdown={startSlide}
-									onpointerup={endSlide}
-									onkeydown={startSlide}
-									onkeyup={endSlide}
-									oninput={(e) => setAbstand(s.key, +(e.currentTarget as HTMLInputElement).value)}
-								/>
-								<p class="leading-snug" style="font-size:11px;color:#64748b;">
-									{#if v === null}{defaultLabel(s.key)}{:else}<button class="link" onclick={() => resetAbstand(s.key)}>zur Vorgabe</button> · gilt einheitlich im Gebiet{/if}
-								</p>
-							</div>
-						{/if}
 					{/each}
 				</div>
-			</div>
-		{/each}
+			{/if}
+		</div>
 	</div>
 </section>
 
@@ -445,6 +490,10 @@
 	:global(.labor.narrow) .undobar button:not(.txt) {
 		display: none;
 	}
+	.undobar button.fold {
+		padding: 0.15rem 0.45rem;
+		color: #64748b;
+	}
 	.undobar button.txt {
 		font-size: 12px;
 		color: #334155;
@@ -518,6 +567,45 @@
 		border: 1px solid #e2e8f0;
 		border-radius: 5px;
 		padding: 0 0.25rem;
+	}
+	.more {
+		border-top: 1px solid #f1f5f9;
+		padding-top: 0.5rem;
+	}
+	.morehead {
+		display: flex;
+		align-items: center;
+		gap: 0.4rem;
+		width: 100%;
+		background: none;
+		border: 0;
+		padding: 0.2rem 0;
+		cursor: pointer;
+		font-size: 11px;
+		font-weight: 700;
+		letter-spacing: 0.12em;
+		text-transform: uppercase;
+		color: var(--blue-sky-ink, #0075a8);
+	}
+	:global(.labor.touch) .morehead {
+		min-height: 40px;
+	}
+	.chev {
+		display: inline-block;
+		transition: transform 0.15s;
+	}
+	.chev.open {
+		transform: rotate(90deg);
+	}
+	.badge {
+		font-size: 10px;
+		letter-spacing: 0.02em;
+		text-transform: none;
+		font-weight: 600;
+		background: #fef3c7;
+		color: #92400e;
+		border-radius: 9999px;
+		padding: 0.05rem 0.45rem;
 	}
 	.edits {
 		list-style: none;

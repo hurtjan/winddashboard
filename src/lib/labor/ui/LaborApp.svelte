@@ -53,6 +53,9 @@
 	let sheetLevel = $state<Level>(device.short ? 'min' : 'half');
 	let sheetTab = $state('kriterien');
 	let menuOpen = $state(false);
+	/** Desktop: Seitenleisten einklappbar (mehr Platz für die Karte) */
+	let leftOpen = $state(true);
+	let rightOpen = $state(true);
 	/** Restflächen-Beschriftung am Telefon nur für größere Flächen */
 	const labelMinHa = () => (device.narrow ? Math.max(minHa, 10) : minHa);
 	let stopDraw: (() => void) | null = null;
@@ -734,17 +737,22 @@
 				{/if}
 			</Sheet>
 		{:else if st.stage === 'area' && meta}
-			<aside class="left">
-				<AreaTools
-					{st}
-					{meta}
-					{tool}
-					bind:toolBuffer
-					onTool={setTool}
-					onDelete={deleteEdit}
-					onLeave={leaveArea}
-				/>
-			</aside>
+			{#if leftOpen}
+				<aside class="left">
+					<AreaTools
+						{st}
+						{meta}
+						{tool}
+						bind:toolBuffer
+						onTool={setTool}
+						onDelete={deleteEdit}
+						onLeave={leaveArea}
+						onCollapse={() => (leftOpen = false)}
+					/>
+				</aside>
+			{:else}
+				<button class="reopen left" onclick={() => (leftOpen = true)} aria-label="Kriterien ausklappen">Kriterien ›</button>
+			{/if}
 		{:else if st.stage === 'wind' && map && client && meta}
 			<WindStage bind:this={windStage} {st} {map} {client} {meta} onBack={backToArea} />
 		{/if}
@@ -799,7 +807,7 @@
 				<div
 					class="pick"
 					class:docked={device.narrow}
-					style={device.narrow ? '' : `left:${Math.min(pickCard.px + 14, (mapEl?.clientWidth ?? 9999) - 270)}px;top:${Math.min(pickCard.py + 14, (mapEl?.clientHeight ?? 9999) - 200)}px`}
+					style={device.narrow ? '' : `left:${Math.max(8, Math.min(pickCard.px + 14, (mapEl?.clientWidth ?? 9999) - 262))}px;top:${Math.max(8, Math.min(pickCard.py + 14, (mapEl?.clientHeight ?? 9999) - 210))}px`}
 				>
 					<div class="pick-head">
 						<span class="pick-k">{h.family ? 'Quelle' : 'Ausschluss'}</span>
@@ -849,17 +857,17 @@
 		</main>
 
 		{#if st.stage === 'area' && result && !device.narrow}
-			<aside class="right">
-				<AreaResults
-					{st}
-					{result}
-					{loadMs}
-					{picking}
-					onWind={startPicking}
-					onOk={toWind}
-					onCancel={() => (picking = false)}
-				/>
-			</aside>
+			{#if rightOpen}
+				<aside class="right">
+					<button class="fold" onclick={() => (rightOpen = false)} title="Leiste einklappen" aria-label="Bilanz einklappen">›</button>
+					<AreaResults {st} {result} {loadMs} {picking} onWind={startPicking} onOk={toWind} onCancel={() => (picking = false)} />
+				</aside>
+			{:else}
+				{@const d = result.restKm2 - result.refKm2}
+				<button class="reopen right" onclick={() => (rightOpen = true)} aria-label="Bilanz ausklappen"
+					>‹ Bilanz {d >= 0 ? '+' : ''}{d.toLocaleString('de-AT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} km²</button
+				>
+			{/if}
 		{/if}
 	</div>
 </div>
@@ -877,8 +885,9 @@
 	}
 	header {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
-		gap: 0.9rem;
+		gap: 0.4rem 0.9rem;
 		padding: 0.5rem 1rem;
 		border-bottom: 1px solid #e2e8f0;
 		font-size: 13px;
@@ -929,8 +938,10 @@
 	.body :global(aside) {
 		position: absolute;
 		top: 12px;
-		max-height: calc(100% - 24px);
+		/* unten Platz für Maßstab/Quellenangabe lassen; Inhalt scrollt in der Leiste */
+		max-height: calc(100% - 52px);
 		overflow-y: auto;
+		overscroll-behavior: contain;
 		background: #fff;
 		border: 1px solid #e2e8f0 !important;
 		border-radius: 16px;
@@ -940,11 +951,52 @@
 	}
 	.body :global(aside.left) {
 		left: 12px;
-		width: 270px;
+		width: clamp(230px, 24vw, 290px);
 	}
 	.body :global(aside.right) {
 		right: 56px;
-		width: 260px;
+		width: clamp(200px, 21vw, 260px);
+	}
+	.body aside.right .fold {
+		position: absolute;
+		top: 0.45rem;
+		right: 0.5rem;
+		z-index: 1;
+	}
+	.fold {
+		border: 1px solid #e2e8f0;
+		background: #fff;
+		border-radius: 8px;
+		padding: 0.1rem 0.45rem;
+		cursor: pointer;
+		font-size: 15px;
+		line-height: 1.2;
+		color: #64748b;
+	}
+	.reopen {
+		position: absolute;
+		top: 12px;
+		z-index: 3;
+		background: #fff;
+		border: 1px solid #e2e8f0;
+		border-radius: 9999px;
+		box-shadow: 0 2px 18px rgba(0, 0, 0, 0.08);
+		padding: 0.35rem 0.8rem;
+		font-size: 12px;
+		font-weight: 600;
+		color: var(--blue-dark, #1e3689);
+		cursor: pointer;
+	}
+	.reopen.left {
+		left: 12px;
+	}
+	.reopen.right {
+		right: 56px;
+	}
+	.labor.touch .fold,
+	.labor.touch .reopen {
+		min-height: 36px;
+		min-width: 36px;
 	}
 	.mapwrap {
 		position: absolute;
@@ -1058,7 +1110,9 @@
 		border-radius: 16px;
 		border: 1px solid #e2e8f0;
 		box-shadow: 0 2px 18px rgba(0, 0, 0, 0.08);
-		max-width: 320px;
+		max-width: min(320px, calc(100% - 2rem));
+		max-height: calc(100% - 2rem);
+		overflow-y: auto;
 		font-size: 0.9rem;
 		display: grid;
 		gap: 0.5rem;
@@ -1100,12 +1154,16 @@
 		padding: 0.35rem 0.8rem;
 		border-radius: 6px;
 		font-size: 0.8rem;
+		max-width: calc(100% - 24px);
+		text-align: center;
+		z-index: 6;
 	}
 	.toast {
 		position: absolute;
 		bottom: 4.6rem;
 		left: 50%;
 		transform: translateX(-50%);
+		max-width: calc(100% - 24px);
 		background: #fff;
 		border: 1px solid #e2e8f0;
 		border-radius: 9999px;
@@ -1130,7 +1188,7 @@
 		position: absolute;
 		bottom: 1rem;
 		right: 1rem;
-		max-width: 480px;
+		max-width: min(480px, calc(100% - 2rem));
 		background: #fff3f3;
 		border: 1px solid #c8102e;
 		border-radius: 6px;
