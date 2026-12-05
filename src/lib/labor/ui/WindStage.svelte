@@ -54,6 +54,9 @@
 	let wTab = $state('anlagen');
 	let wLevel = $state<Level>(device.short ? 'min' : 'half');
 	let roseOpen = $state(false);
+	/** Desktop: Leisten ein- oder ausgeklappt */
+	let wLeft = $state(true);
+	let wRight = $state(true);
 	let selMore = $state(false);
 	const TMODES: [TMode, string][] = [
 		['setzen', 'Setzen'],
@@ -1154,6 +1157,7 @@
 		<div class="toprow">
 			<button class="link" onclick={onBack}>← zurück zum Flächenlabor</button>
 			<span class="ur">
+				{#if !device.narrow}<button class="fold" onclick={() => (wLeft = false)} title="Leiste einklappen" aria-label="Windradlabor-Leiste einklappen">‹</button>{/if}
 				<button class="ib" title="Rückgängig (⌘Z)" aria-label="Rückgängig" disabled={!undo2.length || optimizing} onclick={() => restore2('undo')}>↶</button>
 				<button class="ib" title="Wiederholen (⇧⌘Z)" aria-label="Wiederholen" disabled={!redo2.length || optimizing} onclick={() => restore2('redo')}>↷</button>
 			</span>
@@ -1542,6 +1546,7 @@
 		{/if}
 	</Sheet>
 {:else}
+	{#if wLeft}
 	<aside class="left">
 		{@render secTop()}
 		{#if info}
@@ -1558,12 +1563,21 @@
 		{/if}
 	</aside>
 
-	<aside class="right">
-		{#if ev}
-			{@render secSumme()}
-			{@render secTabelle()}
+	{:else}
+		<button class="reopen left" onclick={() => (wLeft = true)} aria-label="Windradlabor-Leiste ausklappen">Windräder ›</button>
+	{/if}
+
+	{#if ev}
+		{#if wRight}
+			<aside class="right">
+				<button class="fold rfold" onclick={() => (wRight = false)} title="Leiste einklappen" aria-label="Ergebnis einklappen">›</button>
+				{@render secSumme()}
+				{@render secTabelle()}
+			</aside>
+		{:else}
+			<button class="reopen right" onclick={() => (wRight = true)} aria-label="Ergebnis ausklappen">‹ {ev.count} {ev.count === 1 ? 'Windrad' : 'Windräder'} · {fmt(ev.netGWh, 1)} GWh</button>
 		{/if}
-	</aside>
+	{/if}
 {/if}
 
 {#if info}
@@ -1573,13 +1587,13 @@
 			<span style:transform="rotate({mainDeg + 180}deg)">↑</span>
 		</button>
 	{/if}
-	<div class="maprose" class:hidden={device.narrow && !roseOpen} title="Windrose (ERA5) — Regler links unter „Windrose“">
+	<div class="maprose" class:rshift={!device.narrow && wRight && !!ev} class:hidden={device.narrow && !roseOpen} title="Windrose (ERA5) — Regler links unter „Windrose“">
 		<WindRose freq={info.freq} ratio={info.ratio} rotate={st.wind.roseRotate} sharpen={st.wind.roseSharpen} {mainDeg} onChange={evaluate} compact />
 	</div>
 {/if}
 
 {#if windLegend}
-	<div class="windleg" class:thin={device.narrow}>
+	<div class="windleg" class:thin={device.narrow} class:lshift={!device.narrow && wLeft}>
 		<div class="t">Wind 150 m · {windLegend.mode === 'ms' ? 'm/s' : 'Volllaststunden brutto'}</div>
 		<div class="bar" style:background={rampCss}></div>
 		<div class="ticks">
@@ -1640,8 +1654,51 @@
 
 <style>
 	/* Lage und Kartenstil kommen aus LaborApp (.body :global(aside)) */
-	aside.left {
-		width: 290px !important;
+	/* Desktop: Leisten einklappbar wie im Flächenlabor (Breiten aus LaborApp) */
+	.fold {
+		border: 1px solid #e2e8f0;
+		background: #fff;
+		border-radius: 8px;
+		padding: 0.1rem 0.45rem;
+		cursor: pointer;
+		font-size: 15px;
+		line-height: 1.2;
+		color: #64748b;
+	}
+	.rfold {
+		position: absolute;
+		top: 0.45rem;
+		right: 0.5rem;
+		z-index: 1;
+	}
+	.reopen {
+		position: absolute;
+		top: 12px;
+		z-index: 3;
+		max-width: calc(50% - 40px);
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		background: #fff;
+		border: 1px solid #e2e8f0;
+		border-radius: 9999px;
+		box-shadow: 0 2px 18px rgba(0, 0, 0, 0.08);
+		padding: 0.35rem 0.8rem;
+		font-size: 12px;
+		font-weight: 600;
+		color: var(--blue-dark, #1e3689);
+		cursor: pointer;
+	}
+	.reopen.left {
+		left: 12px;
+	}
+	.reopen.right {
+		right: 56px;
+	}
+	:global(.labor.touch) .fold,
+	:global(.labor.touch) .reopen {
+		min-height: 36px;
+		min-width: 36px;
 	}
 	section {
 		padding: 0.6rem 0.8rem;
@@ -1765,9 +1822,9 @@
 		font-size: 0.85rem;
 	}
 	.maprose {
-		position: fixed;
-		right: 300px;
-		bottom: 2.6rem;
+		position: absolute;
+		right: 56px;
+		bottom: 52px;
 		background: rgba(255, 255, 255, 0.92);
 		border-radius: 10px;
 		box-shadow: 0 2px 10px rgba(0, 0, 0, 0.15);
@@ -1847,10 +1904,15 @@
 		font-size: 11px;
 		line-height: 1.35;
 	}
+	.maprose.rshift {
+		/* links neben der rechten Leiste (LaborApp: clamp(200px, 21vw, 260px) ab right 56px) */
+		right: calc(56px + clamp(200px, 21vw, 260px) + 12px);
+	}
 	.windleg {
 		position: absolute;
-		left: 310px;
-		bottom: 28px;
+		left: 12px;
+		bottom: 52px;
+		max-width: calc(100% - 24px);
 		z-index: 5;
 		background: rgba(255, 255, 255, 0.92);
 		border-radius: 4px;
@@ -1858,6 +1920,9 @@
 		font-size: 11px;
 		width: 240px;
 		box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+	}
+	.windleg.lshift {
+		left: calc(12px + clamp(230px, 24vw, 290px) + 12px);
 	}
 	.windleg .bar {
 		height: 10px;
@@ -1940,6 +2005,7 @@
 		display: none;
 	}
 	:global(.labor.narrow) .maprose {
+		position: fixed;
 		right: auto;
 		left: 10px;
 		top: calc(env(safe-area-inset-top) + 104px);
@@ -2058,5 +2124,6 @@
 		border-radius: 6px;
 		font-size: 0.85rem;
 		z-index: 30;
+		max-width: calc(100vw - 24px);
 	}
 </style>
