@@ -83,13 +83,13 @@ erzeugt deshalb ein eigenes Produkt (Abschnitt 4):
   annehmen: `flaechenlabor.tif` 50,3 MB, `flaechenlabor_gelaende.tif` 58,6 MB
   (zusammen 108,9 MB).
 
-### Bundesland als Band, nicht aus `austria_states.geojson`
+### Bundesland als Band, nicht aus dem dashboardeigenen `geodata/austria_states.geojson`
 
 Die Siedlungs-Grenzregel (1 200 m in NÖ und Burgenland, 1 000 m sonst; über
 die Landesgrenze hinaus höchstens `siedlung_abstand_grenze_m` = 1 000 m) hängt
-daran, in welchem Land eine Zelle liegt. Die GADM-Grenzen in
-`austria_states.geojson` weichen von der amtlichen Grenze, die der Produzent
-verwendet, im Median um rund 55 m ab. Damit würden Zellen am Rand dem falschen
+daran, in welchem Land eine Zelle liegt. Die Landesgrenzen in der
+Dashboard-Datei `geodata/austria_states.geojson` weichen von den Grenzen, die
+der Produzent verwendet, im Median um rund 55 m ab. Damit würden Zellen am Rand dem falschen
 Land zugeordnet und die 1,2-km-Regel an der Landesgrenze verfälscht. Das Labor
 liest deshalb das Band `land` (Codes 1–9) des Produzenten.
 
@@ -290,9 +290,8 @@ er gilt je Land.
 prüft das, wenn das TIF im selben `out/` liegt. So passt das Labor
 nachweislich zum Datenstand der Karte.
 
-Übergang: `data.ts` liest ersatzweise noch das ältere Produkt `sandbox.*`,
-wenn kein `flaechenlabor.*` gefunden wird. Das kann entfernt werden, sobald
-überall die neuen Dateien liegen.
+Das Labor liest nur `flaechenlabor.*`. Ein Lesepfad für das ältere Produkt
+`sandbox.*` wurde entfernt.
 
 ## 5. Einbindung in die bestehende Seite
 
@@ -355,10 +354,11 @@ Bandzahl einer Datei nicht zur JSON passen, `quelle_sha256` nicht zum
 1. Produzent: `make export-flaechenlabor` (zusammen mit dem neuen
    `abschichtung.tif`).
 2. `LABOR_OUT=…/out LABOR_ZIEL=<upload> python3 scripts/stage_static_data.py`
-3. Alle Dateien (JSON und beide TIFs) gemeinsam hochladen, erst als `.part`,
+3. Alle drei Dateien (`flaechenlabor.json`, `flaechenlabor.tif`,
+   `flaechenlabor_gelaende.tif`) gemeinsam hochladen, erst als `.part`,
    dann umbenennen (Befehle in PIPELINE.md, Schritt 7).
-4. Prüfen: `curl -sI -H 'Range: bytes=0-1023' <url>/flaechenlabor.tif` muss
-   `206` liefern.
+4. Prüfen: `curl -sI -H 'Range: bytes=0-1023' <url>/<datei>.tif` muss für
+   beide TIFs `206` liefern.
 5. Ändert sich der Ort, `PUBLIC_LABOR_DATA_BASE` setzen und neu bauen.
 
 ### Verhalten bei fehlenden Daten
@@ -417,7 +417,6 @@ Typprüfung: `npx svelte-check --tsconfig ./tsconfig.json --threshold error`.
   Innviertel außerhalb des Staatsgebiets ab.
 - **Schwellen** weichen nach dem Verschieben um die Rundung der Rohwerte ab
   (Abschnitt 2).
-- **Übergangsadapter** für `sandbox.*` in `data.ts` und im Worker ist noch drin.
 - **svelte-check** meldet einen Fehler in `HexbinOverlay.svelte`. Der war
   schon vorher da und wird hier nicht angefasst.
 

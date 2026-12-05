@@ -28,5 +28,3 @@ export function bandSkala(skalen: Record<string, number> | undefined, key: strin
 	return Number.isFinite(s) && s > 0 ? s : (SKALEN_VORGABE[key] ?? 1);
 }
 
-/** Übergang: Hangneigung aus dem alten sandbox_wind.json (Skala ggf. als Multiplikator). */
-export const hangSkalaAlt = (skalen: Record<string, number> | undefined) => factor(skalen?.hang_pct, 0.01);
