@@ -42,6 +42,8 @@ bestehende Dateien:
 Fehlen die Daten, zeigt `/flaechenlabor` „Labordaten nicht verfügbar"; der Rest
 des Dashboards ist nicht betroffen.
 
+Hintergrund, Designentscheidungen und Betrieb: [`docs/flaechenlabor.md`](docs/flaechenlabor.md).
+
 ---
 
 ## Überblick
