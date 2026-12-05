@@ -69,7 +69,7 @@ Platzierung und Optimierer (kommt später). Modellrechnung, kein Gutachten.
   nur dessen Zellen werden exakt geprüft.
 - Raster 25 m bis 6 Anlagen, sonst 50 m (Laufzeit ∝ Anlagen/Zelle²). Rechnung
   in Teilen (alle 2 000 Zeitschritte `tick`), neuere Aufträge brechen ab.
-- Isolinien 10/30/100 h bzw. 30 min/Tag.
+- Isolinien 10/30/60 h bzw. 30 min/Tag. Farbskala betont den Bereich um die Richtwerte (Lärm 35–45 dB(A), fein in 2–3-dB-Stufen; Schatten 30 h/Jahr bzw. 30 min/Tag); nahe den Anlagen nur blass grau. Schatten immer im 25-m-Raster.
 
 ## Laufzeiten (Node, ein Kern; im Browser ähnlich)
 

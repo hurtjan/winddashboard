@@ -27,38 +27,54 @@ import { isolines } from './contour';
 /** Rand um das Arbeitsgebiet (m), für Lärm und Schatten */
 export const IMPACT_MARGIN_M = 2000;
 export const NOISE_CELL = 25;
-/** Schatten: 25-m-Raster bis zu so vielen Anlagen, darüber 50 m (Laufzeit ∝ Anlagen / Zelle²) */
-export const SHADOW_MAX_25 = 6;
+/** Schatten: immer 25-m-Raster wie Lärm (Rechnung läuft in Teilen, abbrechbar) */
+export const SHADOW_MAX_25 = Infinity;
 export const NOISE_LEVELS = [35, 40, 45];
-export const SHADOW_LEVELS_H = [10, 30, 100];
+export const SHADOW_LEVELS_H = [10, 30, 60];
 export const SHADOW_LEVELS_MIN = [30];
 export const ZUSCHLAG_DB = 2;
 
 export { DEFAULT_NOISE, DEFAULT_SHADOW } from '../types';
 
 type RGBA = [number, number, number, number];
-/** Lärm: Klassen je 5 dB ab 30 dB(A) (unter 30 durchsichtig) */
-export const NOISE_CLASSES: { lo: number; rgba: RGBA }[] = [
-	{ lo: 30, rgba: [255, 255, 178, 120] },
-	{ lo: 35, rgba: [254, 204, 92, 150] },
-	{ lo: 40, rgba: [253, 141, 60, 165] },
-	{ lo: 45, rgba: [240, 59, 32, 175] },
-	{ lo: 50, rgba: [189, 0, 38, 185] }
+/**
+ * Farbklassen mit Schwerpunkt auf dem Bereich der Wahrnehmung und der
+ * Richtwerte: fein um 35–45 dB(A) bzw. 30 h/Jahr und 30 min/Tag. Nahe an den
+ * Anlagen (deutlich über dem Richtwert) nur noch blass grau – dort ist die
+ * Frage ohnehin entschieden. Unter der ersten Klasse durchsichtig.
+ */
+type Cls = { lo: number; rgba: RGBA; label: string };
+export const NOISE_CLASSES: Cls[] = [
+	{ lo: 28, rgba: [171, 217, 233, 110], label: '28–32 hörbar bei Stille' },
+	{ lo: 32, rgba: [255, 255, 178, 140], label: '32–35' },
+	{ lo: 35, rgba: [254, 217, 118, 165], label: '35–38' },
+	{ lo: 38, rgba: [253, 141, 60, 175], label: '38–40' },
+	{ lo: 40, rgba: [227, 26, 28, 180], label: '40–42' },
+	{ lo: 42, rgba: [153, 0, 51, 180], label: '42–45' },
+	{ lo: 45, rgba: [110, 110, 110, 70], label: '≥ 45 dB(A) nahe Anlage' }
 ];
-/** Schatten h/Jahr (über 0) */
-export const SHADOW_CLASSES_H: { lo: number; rgba: RGBA }[] = [
-	{ lo: 0, rgba: [218, 218, 235, 120] },
-	{ lo: 10, rgba: [158, 154, 200, 150] },
-	{ lo: 30, rgba: [117, 107, 177, 170] },
-	{ lo: 100, rgba: [74, 20, 134, 185] }
+
+export const SHADOW_CLASSES_H: Cls[] = [
+	{ lo: 1, rgba: [218, 218, 235, 100], label: '1–10' },
+	{ lo: 10, rgba: [188, 189, 220, 140], label: '10–20' },
+	{ lo: 20, rgba: [128, 125, 186, 165], label: '20–30' },
+	{ lo: 30, rgba: [227, 26, 28, 175], label: '30–45' },
+	{ lo: 45, rgba: [153, 0, 51, 175], label: '45–60' },
+	{ lo: 60, rgba: [110, 110, 110, 70], label: '≥ 60 h/Jahr nahe Anlage' }
 ];
-/** Schatten min/Tag (über 0) */
-export const SHADOW_CLASSES_MIN: { lo: number; rgba: RGBA }[] = [
-	{ lo: 0, rgba: [218, 218, 235, 120] },
-	{ lo: 15, rgba: [158, 154, 200, 150] },
-	{ lo: 30, rgba: [117, 107, 177, 170] },
-	{ lo: 60, rgba: [74, 20, 134, 185] }
+
+export const SHADOW_CLASSES_MIN: Cls[] = [
+	{ lo: 1, rgba: [218, 218, 235, 100], label: '1–10' },
+	{ lo: 10, rgba: [188, 189, 220, 140], label: '10–20' },
+	{ lo: 20, rgba: [128, 125, 186, 165], label: '20–30' },
+	{ lo: 30, rgba: [227, 26, 28, 175], label: '30–45' },
+	{ lo: 45, rgba: [153, 0, 51, 175], label: '45–60' },
+	{ lo: 60, rgba: [110, 110, 110, 70], label: '≥ 60 min/Tag nahe Anlage' }
 ];
+
+/** Legende für die Panels (gleiche Farben wie die Karte) */
+export const legend = (cl: Cls[]) =>
+	cl.map((c) => ({ color: `rgba(${c.rgba[0]},${c.rgba[1]},${c.rgba[2]},${(c.rgba[3] / 255).toFixed(2)})`, label: c.label }));
 
 /** ΔL: Erhöhung des Hintergrunds L95 durch den Anlagenpegel L (dB). */
 export const zusatz = (L: number, L95: number) => 10 * Math.log10(1 + 10 ** ((L - L95) / 10));
@@ -194,7 +210,7 @@ export class ImpactModel {
 		for (let i = 0; i < L.length; i++) if (L[i] > max) max = L[i];
 		const res: ImpactField = {
 			kind: 'laerm',
-			pieces: [render(g, L, NOISE_CLASSES, 30)],
+			pieces: [render(g, L, NOISE_CLASSES, NOISE_CLASSES[0].lo)],
 			lines: NOISE_LEVELS.map((lv) => ({ level: lv, label: `${lv} dB`, coords: toWgs(isolines(g, L, lv)) })),
 			stats: {
 				ms: performance.now() - t0,

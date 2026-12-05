@@ -4,6 +4,7 @@
 	import type { LaborClient } from '../worker/client';
 	import { DEFAULT_NOISE, DEFAULT_SHADOW, type NoiseSettings, type Turbine } from '../wind/types';
 	import { LWA_V172, lwaAt, NOISE_ALPHA } from '../wind/impact/noise';
+	import { legend, NOISE_CLASSES } from '../wind/impact/field';
 	import ImpactPanel from './ImpactPanel.svelte';
 
 	let {
@@ -26,14 +27,7 @@
 	const set = (p: Partial<NoiseSettings>) => onChange({ ...s, ...p });
 	const lw = $derived(lwaAt(s.ws) + (s.zuschlag ? 2 : 0));
 	const fmt = (v: number, d = 1) => v.toLocaleString('de-AT', { minimumFractionDigits: d, maximumFractionDigits: d });
-	const css = (c: number[]) => `rgba(${c[0]},${c[1]},${c[2]},${(c[3] / 255).toFixed(2)})`;
-	const CLASSES = [
-		{ color: css([255, 255, 178, 120]), label: '30–35' },
-		{ color: css([254, 204, 92, 150]), label: '35–40' },
-		{ color: css([253, 141, 60, 165]), label: '40–45' },
-		{ color: css([240, 59, 32, 175]), label: '45–50' },
-		{ color: css([189, 0, 38, 185]), label: '≥ 50 dB(A)' }
-	];
+	const CLASSES = legend(NOISE_CLASSES);
 </script>
 
 <section>

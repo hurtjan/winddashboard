@@ -4,6 +4,7 @@
 	import type { LaborClient } from '../worker/client';
 	import { DEFAULT_NOISE, DEFAULT_SHADOW, type ShadowSettings, type Turbine } from '../wind/types';
 	import ImpactPanel from './ImpactPanel.svelte';
+	import { legend, SHADOW_CLASSES_H, SHADOW_CLASSES_MIN } from '../wind/impact/field';
 
 	let {
 		map,
@@ -22,28 +23,7 @@
 	} = $props();
 
 	const s = $derived(shadow ?? DEFAULT_SHADOW);
-	const css = (c: number[]) => `rgba(${c[0]},${c[1]},${c[2]},${(c[3] / 255).toFixed(2)})`;
-	const C = [
-		[218, 218, 235, 120],
-		[158, 154, 200, 150],
-		[117, 107, 177, 170],
-		[74, 20, 134, 185]
-	].map(css);
-	const classes = $derived(
-		s.anzeige === 'stunden'
-			? [
-					{ color: C[0], label: 'bis 10' },
-					{ color: C[1], label: '10–30' },
-					{ color: C[2], label: '30–100' },
-					{ color: C[3], label: '≥ 100 h/Jahr' }
-				]
-			: [
-					{ color: C[0], label: 'bis 15' },
-					{ color: C[1], label: '15–30' },
-					{ color: C[2], label: '30–60' },
-					{ color: C[3], label: '≥ 60 min/Tag' }
-				]
-	);
+	const classes = $derived(legend(s.anzeige === 'stunden' ? SHADOW_CLASSES_H : SHADOW_CLASSES_MIN));
 </script>
 
 <section>
@@ -57,7 +37,7 @@
 	<p class="small muted">
 		Astronomisch möglich (Worst Case): Sonne immer da, Rotor dreht immer und steht quer zur Sonne. Sonnenstand nach NOAA für die Gebietsmitte, ein Jahr
 		in 5-min-Schritten ab 3° Sonnenhöhe; Empfänger 2 m über Grund, Rotor 172 m, Nabe 150 m, Reichweite 2 km. Gleichzeitiger Schatten mehrerer
-		Anlagen zählt einmal. Isolinien {s.anzeige === 'stunden' ? '10/30/100 h' : '30 min'}.
+		Anlagen zählt einmal. Isolinien {s.anzeige === 'stunden' ? '10/30/60 h' : '30 min'}.
 	</p>
 	<p class="small muted">
 		Modellrechnung, kein Gutachten. Der wirkliche Schatten ist wegen Wolken, Windrichtung und Stillstand meist viel kürzer. Wirkt (noch) nicht auf die
