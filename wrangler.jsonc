@@ -18,7 +18,13 @@
 		// über Cloudflare geproxied, Cache-Regel "Eligible for cache" auf den
 		// Hostnamen. So zählen Kacheln nicht als Worker-Anfragen. Wirkt erst
 		// nach neuem Build (landet in /_app/env.js). Leer = Proxy /tiles.
-		"PUBLIC_TILE_BASE": "https://tiles.winddashboard.at"
+		"PUBLIC_TILE_BASE": "https://tiles.winddashboard.at",
+		// Flächenlabor (/flaechenlabor): Ordner mit flaechenlabor.tif + .json,
+		// z. B. auf dem Kachelserver. Muss HTTP-Range-Anfragen beantworten und
+		// CORS für winddashboard.at erlauben. Leer = /labor-data auf der eigenen
+		// Domain (nur lokal sinnvoll, Cloudflare nimmt so große Dateien nicht).
+		// Siehe PIPELINE.md, Schritt 7.
+		"PUBLIC_LABOR_DATA_BASE": ""
 	},
 	// Eigene Domains (Zone winddashboard.at liegt seit 24.11.2026 auf Cloudflare).
 	// Cloudflare legt dafür selbst DNS-Einträge und Zertifikate an.

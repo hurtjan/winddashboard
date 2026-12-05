@@ -66,3 +66,6 @@ vite.config.ts.timestamp-*
 # Python bytecode (scripts/ are run directly, never imported as a package)
 __pycache__/
 .dev.vars
+
+# Flächenlabor: lokale Kopie der Labordaten (scripts/stage_static_data.py, LABOR_OUT=…)
+/static/labor-data/

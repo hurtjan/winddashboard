@@ -10,6 +10,40 @@ Dieses Dokument beschreibt alle Schritte, die beim Einspielen neuer Quelldaten d
 
 ---
 
+## Flächenlabor (Branch `feat/flaechenlabor`)
+
+Der Branch fügt eine eigene Seite **`/flaechenlabor`** hinzu: Man wählt auf der
+Karte ein Gebiet (Rechteck, höchstens 400 km², am Telefon 200 km²) und spielt
+dort die Annahmen der Abschichtung selbst durch — Abstände je Quelle, feste
+Kriterien ein/aus, Schwellen für Hangneigung, Seehöhe und Windleistungsdichte,
+eigene Flächen per Lasso (Quelle dazu/weg, Ausschluss, Freigabe), mit
+Rückgängig. Die Bilanz zeigt die Restfläche gegenüber der Vorgabe. Export als
+GeoJSON, Shapefile, PNG/PDF und Szenario-JSON; Teilen per Link
+(`/flaechenlabor#s=…`, alles im Hash, nichts geht an einen Server). Gerechnet
+wird im Browser (Web Worker) auf einem Ausschnitt des 25-m-Rasters, der per
+HTTP-Range aus `flaechenlabor.tif` gelesen wird (Daten: Schritt 7).
+
+Neuer Code liegt unter `src/lib/labor/` (Rechenkern `core/` mit vitest-Tests,
+`worker/`, `export/`, `ui/`) und `src/routes/flaechenlabor/`. Geänderte
+bestehende Dateien:
+
+| Datei | Warum |
+|---|---|
+| `src/lib/components/MapControlPanel.svelte` | Eintrag „Flächenlabor →" in der Legende (am Telefon eigener Knopf darunter) |
+| `src/routes/(app)/+layout.svelte` | Solange die Gebietswahl offen ist, ersetzt sie die Legende (`LaborSelect`) |
+| `src/lib/components/Map.svelte` | Rückkehr aus dem Labor im selben Kartenausschnitt (`laborReturnView`) |
+| `src/routes/+layout.svelte` | Spendenbanner auf `/flaechenlabor` ausblenden (überdeckt sonst die Werkzeuge) |
+| `src/lib/mapExport.ts` | `renderMapImage()` abgespalten: Labor zeichnet Legende/Maßstab ins Bild; `exportMapImage` verhält sich wie bisher |
+| `scripts/stage_static_data.py` | Optionaler Labor-Teil (`LABOR_OUT=…`): prüfen und kopieren, siehe Schritt 7 |
+| `wrangler.jsonc` | Neue Variable `PUBLIC_LABOR_DATA_BASE` (Ort der Labordaten) |
+| `package.json` | `geotiff`, `proj4` (Raster lesen, EPSG:31287); `vitest` + `npm test` |
+| `.gitignore` | `static/labor-data/` (lokale Kopie der Labordaten) |
+
+Fehlen die Daten, zeigt `/flaechenlabor` „Labordaten nicht verfügbar"; der Rest
+des Dashboards ist nicht betroffen.
+
+---
+
 ## Überblick
 
 ```
@@ -986,6 +1020,66 @@ im Code sollte grob aktuell gehalten werden.
 - [ ] Bandtabellen in `src/routes/methodik/+page.svelte` mit den echten Bandnamen/-nummern abgeglichen
 - [ ] Alle vier MBTiles hochgeladen und Tileserver neugestartet
 - [ ] Tileserver-URLs im Browser geprüft (siehe oben)
+
+---
+
+## Schritt 7 – Flächenlabor-Daten
+
+**Was:** genau ein Produkt aus dem Produzenten-Repo (abschichtung, `out/`):
+
+| Datei | Inhalt |
+|---|---|
+| `flaechenlabor.tif` | uint16, 25-m-Gitter EPSG:31287 wie `abschichtung.tif`, Bänder in der Reihenfolge von `baender`: `quellen`, `fest`, `land`, `referenz`, `hoehe_klasse25`, `hang`, `pd`; 0 = keine Daten. Gekachelt (COG), damit Range-Anfragen nur das gewählte Gebiet holen |
+| `flaechenlabor.json` | Gitter (`width`, `height`, `origin`, `pixel_m`), `baender`, `skalen` (Rohwert × Skala = Wert: `hang` 0,01 → %, `pd` 5 → W/m², `hoehe_klasse25` 25 → m), Bit-Tabellen `quellen`/`fest`/`referenz`, Länder, Vorgaben, `quelle_sha256` |
+| ggf. `flaechenlabor_gelaende.tif` | nur falls das Produkt geteilt werden musste; steht dann in der JSON unter `zusatz: [{datei, baender}]` |
+
+Die App liest die Bänder **nach Namen**, nicht nach Position.
+
+**Prüfen und kopieren** (lokal, Daten landen in `static/labor-data/`, gitignored):
+
+```bash
+LABOR_OUT=../abschichtung/out npm run stage-data
+```
+
+Das Skript bricht ab, wenn Dateien oder JSON-Schlüssel fehlen, Bandzahl oder
+Gittergröße nicht zur JSON passen, `quelle_sha256` nicht zum `abschichtung.tif`
+im selben `out/` passt (falls vorhanden), `band_schema` von
+`abschichtung.bands.json` abweicht oder eine Datei ≥ 100 MB ist. Ohne
+`LABOR_OUT` überspringt es den Labor-Teil nur mit einem Hinweis; `npm run build`
+läuft dann normal.
+
+**Hochladen** (wie die Kacheln, erst `.part`, dann umbenennen):
+
+```bash
+LABOR_OUT=../abschichtung/out LABOR_ZIEL=/tmp/labor-upload python3 scripts/stage_static_data.py
+S=root@data.klimadashboard.org; T=/var/www/tiles/labor   # Ordner: Vorschlag
+scp /tmp/labor-upload/flaechenlabor.tif  $S:$T/flaechenlabor.tif.part
+scp /tmp/labor-upload/flaechenlabor.json $S:$T/flaechenlabor.json.part
+ssh $S "cd $T && for f in *.part; do mv \$f \${f%.part}; done"
+# Range prüfen: muss 206 Partial Content liefern
+curl -sI -H 'Range: bytes=0-1023' https://tiles.winddashboard.at/labor/flaechenlabor.tif | head -1
+```
+
+Danach `PUBLIC_LABOR_DATA_BASE` in `wrangler.jsonc` auf den Ordner setzen
+(z. B. `https://tiles.winddashboard.at/labor`) und neu bauen.
+
+**Anforderungen an den Ort:**
+
+- **HTTP-Range** (`Accept-Ranges: bytes`, Antwort 206). Ohne Range müsste der
+  Browser die ganze Datei laden; geotiff.js ist dafür nicht eingerichtet.
+- **CORS** für `https://winddashboard.at`, inklusive `Range` als erlaubtem
+  Header (`Access-Control-Allow-Headers: Range`) und
+  `Access-Control-Expose-Headers: Content-Range, Content-Length`.
+- Ein CDN davor darf Range-Anfragen nicht in Vollabrufe umwandeln
+  (Cloudflare-Cache hält Range ein, sofern die Datei cachebar ist).
+- **Nicht als Cloudflare-Worker-Asset:** Workers Static Assets nehmen höchstens
+  25 MiB je Datei; das TIF ist rund 100 MB. Ob und wie Cloudflare das für uns
+  sonst trägt, ist offen — naheliegend sind der Kachelserver (Apache kann Range)
+  oder ein R2-Bucket mit eigener Domain.
+
+Bei neuen Daten vom Produzenten: beide Dateien gemeinsam ersetzen. Geteilte
+Links tragen den Anfang von `quelle_sha256`; passt er nicht, öffnet das Labor
+den Link trotzdem und weist auf den anderen Datenstand hin.
 
 ---
 
