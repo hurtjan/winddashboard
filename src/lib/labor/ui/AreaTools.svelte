@@ -138,8 +138,10 @@
 	type Th = { param: 'hangMaxGrad' | 'hoeheMax' | 'windMin'; min: number; max: number; step: number; unit: string; def: number; text: (v: number) => string };
 	const m2 = meta as LaborMeta & { hoehe_max_m?: number; hang_max_grad?: number; hoehe_klasse_m?: number; wind_min_w_m2?: number };
 	// Neues Produkt: Bänder nach Namen; Übergang: altes sandbox.* (hoehe_klasse_m, pd_datei)
-	const hasRaw = !!m2.baender?.includes('hoehe_klasse25') && (m2.skalen?.hoehe_klasse25 != null || m2.hoehe_klasse_m != null);
-	const hasPd = !!m2.baender?.some((b) => b === 'pd' || b === 'pd150_dz') || !!(m2 as { pd_datei?: string }).pd_datei;
+	// Bänder der Hauptdatei und der Zusatzdateien (`zusatz`, falls das Produkt geteilt ist)
+	const alleBaender = [...(m2.baender ?? []), ...(m2.zusatz ?? []).flatMap((z) => z.baender)];
+	const hasRaw = alleBaender.includes('hoehe_klasse25') && (m2.skalen?.hoehe_klasse25 != null || m2.hoehe_klasse_m != null);
+	const hasPd = alleBaender.some((b) => b === 'pd' || b === 'pd150_dz') || !!(m2 as { pd_datei?: string }).pd_datei;
 	const hoeheStep = m2.skalen?.hoehe_klasse25 ?? m2.hoehe_klasse_m ?? 25;
 	const fmtN = (v: number) => v.toLocaleString('de-AT');
 	const TH: Record<string, Th> = hasRaw
