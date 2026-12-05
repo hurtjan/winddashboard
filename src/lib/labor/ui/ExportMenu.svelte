@@ -252,6 +252,9 @@
 		box-shadow: 0 4px 14px rgba(0, 0, 0, 0.14);
 		display: grid;
 		min-width: 260px;
+		max-width: calc(100vw - 16px);
+		max-height: calc(100dvh - 64px);
+		overflow-y: auto;
 		z-index: 20;
 		padding: 0.25rem 0;
 	}
@@ -271,6 +274,8 @@
 		box-shadow: none;
 		border: 0;
 		min-width: 0;
+		max-width: none;
+		max-height: none;
 		padding: 0;
 	}
 	.inline .pop button {
