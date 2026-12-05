@@ -1035,6 +1035,12 @@ im Code sollte grob aktuell gehalten werden.
 
 Die App liest die Bänder **nach Namen**, nicht nach Position.
 
+**Windradlabor** (Branch `feat/windradlabor`): liest zusätzlich aus demselben
+Ordner `sandbox_wind.tif` (uint16, Bänder `weibull_a`, `weibull_k`, `hoehe`,
+Skalen in `sandbox_wind.json`; 100-m-Raster) und `windrosen.json`. Das Skript
+nimmt sie mit, wenn sie im `out/` liegen. Bestandsanlagen kommen aus den
+Anlagen-Vektorkacheln der Karte, keine eigene Datei.
+
 **Prüfen und kopieren** (lokal, Daten landen in `static/labor-data/`, gitignored):
 
 ```bash

@@ -86,6 +86,8 @@ LABOR_KEYS = [
     "siedlung_abstand_je_land", "siedlung_abstand_grenze_m",
 ]
 LABOR_BAENDER = ["quellen", "fest", "land", "referenz"]  # Pflicht; Rest optional
+# Windradlabor: liest diese Dateien zusätzlich aus demselben Ordner.
+LABOR_WIND = ["sandbox_wind.tif", "sandbox_wind.json", "windrosen.json"]
 # Größte Einzeldatei. Cloudflare (Workers Static Assets: 25 MiB je Datei)
 # taugt dafür nicht; Tileserver oder R2 schon. 100 MB hält auch einfache
 # Uploads und Spiegel klein.
@@ -174,6 +176,17 @@ def check_labor(out: str) -> list[str]:
             errors.append(f"band_schema {meta.get('band_schema')} ≠ abschichtung.bands.json ({bs})")
 
     files = [LABOR_PRODUKT + ".json"] + [name for name, _ in parts]
+    # Windradlabor: Winddaten (Weibull A/k, Höhe) und Windrosen, falls geliefert
+    wind = [n for n in LABOR_WIND if os.path.exists(os.path.join(out, n))]
+    if wind and len(wind) != len(LABOR_WIND):
+        errors.append(f"Winddaten unvollständig: {wind} (nötig {LABOR_WIND})")
+    if wind:
+        w, h, n = tiff_info(os.path.join(out, "sandbox_wind.tif"))
+        if n < 3:
+            errors.append(f"sandbox_wind.tif: {n} Bänder, nötig mindestens 3 (weibull_a, weibull_k, hoehe)")
+        files += wind
+    else:
+        print("  Hinweis: keine Winddaten (sandbox_wind.*, windrosen.json) – Windradlabor ohne Daten")
     for name in files:
         path = os.path.join(out, name)
         if os.path.exists(path) and os.path.getsize(path) >= LABOR_MAX_BYTES:
