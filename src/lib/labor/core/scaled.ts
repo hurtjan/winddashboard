@@ -28,5 +28,8 @@ export function bandSkala(skalen: Record<string, number> | undefined, key: strin
 	return Number.isFinite(s) && s > 0 ? s : (SKALEN_VORGABE[key] ?? 1);
 }
 
-/** Übergang: Hangneigung aus dem alten sandbox_wind.json (Skala ggf. als Multiplikator). */
-export const hangSkalaAlt = (skalen: Record<string, number> | undefined) => factor(skalen?.hang_pct, 0.01);
+/** Windradlabor: Skalen aus sandbox_wind.json (`skalen`), Skala ggf. als Multiplikator; Vorgaben wie der Produzent. */
+export const WIND_SKALEN_VORGABE: Record<string, number> = { weibull_a: 0.01, weibull_k: 0.001, hoehe: 0.1 };
+export function windSkala(skalen: Record<string, number> | undefined, key: string): number {
+	return factor(skalen?.[key], WIND_SKALEN_VORGABE[key]);
+}

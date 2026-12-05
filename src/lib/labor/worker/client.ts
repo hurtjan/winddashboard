@@ -18,7 +18,7 @@ export class LaborClient {
 		this.worker.onmessage = (ev: MessageEvent<Response>) => {
 			const m = ev.data;
 			// Nur laufende Rechnungen verdrängen sich gegenseitig.
-			const kind = m.type === 'result' ? 'compute' : null;
+			const kind = m.type === 'result' ? 'compute' : m.type === 'wind-progress' ? 'wind-optimize' : m.type === 'wind-eval' ? 'wind-eval' : null;
 			if (kind && m.job < (this.latest[kind] ?? 0)) return; // überholt
 			for (const h of this.handlers) h(m);
 		};

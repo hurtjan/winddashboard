@@ -5,8 +5,9 @@
  */
 import type { CellRect } from './core/grid';
 import type { Edit, FamilyKey, Params } from './core/model';
+import type { Turbine, WindSettings } from './wind/types';
 
-export type Stage = 'select' | 'area';
+export type Stage = 'select' | 'area' | 'wind';
 
 /** Größtes Arbeitsgebiet (km²). Plan: Start 400, nach dem Spike anpassen. */
 export const MAX_AREA_KM2 = 400;
@@ -25,6 +26,33 @@ export function defaultParams(): Params {
 	return { abstand: { ...DEFAULT_ABSTAND }, fest: {}, view: 'analyse' };
 }
 
+export function defaultWindSettings(): WindSettings {
+	return {
+		wake: 'gauss',
+		ti: 0.1,
+		spacingAlong: 5,
+		spacingAcross: 2,
+		spacingRule: 'rose',
+		freeSpacing: false,
+		minSpacingD: 1,
+		windThreshold: 0.85,
+		rotorInside: false,
+		roseRotate: 0,
+		roseSharpen: 1,
+		terrainStrength: 0,
+		blocked: [],
+		search: [],
+		objective: 'kostendeckung',
+		economy: { minFlh: 2050, fixShare: 1.5, parkDistM: 1500 },
+		minMarginal: 0.8,
+		costObjective: 'ueberschuss',
+		method: 'starts_abkuehlen',
+		existingMode: 'alle',
+		ignoredExisting: [],
+		seed: 1
+	};
+}
+
 interface Snapshot {
 	edits: Edit[];
 	params: Params;
@@ -40,7 +68,11 @@ export interface Scenario {
 	selected: number[];
 	/** Restflächen über ihren Beschriftungspunkt, weil Nummern sich ändern */
 	selectedPoints: [number, number][];
+	turbines: Turbine[];
+	wind: WindSettings;
 	quelle_sha256: string;
+	/** Stufe beim Speichern (fehlt in alten Dateien = Flächenlabor) */
+	stage?: 'area' | 'wind';
 }
 
 export class LaborState {
@@ -49,6 +81,8 @@ export class LaborState {
 	edits = $state<Edit[]>([]);
 	params = $state<Params>(defaultParams());
 	selected = $state<number[]>([]);
+	turbines = $state<Turbine[]>([]);
+	wind = $state<WindSettings>(defaultWindSettings());
 	private undoStack: Snapshot[] = [];
 	private redoStack: Snapshot[] = [];
 	canUndo = $state(false);

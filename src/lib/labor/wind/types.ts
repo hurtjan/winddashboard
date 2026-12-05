@@ -1,0 +1,155 @@
+/** Typen für Stufe 2 und 3 (Windradlabor, Ökonomie). */
+
+export interface Turbine {
+	id: string;
+	/** EPSG:31287 */
+	x: number;
+	y: number;
+	/** Vom Optimierer nicht bewegen */
+	locked: boolean;
+	/** Bestandsanlage aus OSM: immer fix, zählt nicht zum eigenen Park */
+	existing?: boolean;
+}
+
+export type WakeModel = 'gauss' | 'jensen';
+/** Optimierungsverfahren: Zufall (Grundlinie), ein Raster, viele Raster, viele Raster + Abkühlen */
+export type Method = 'zufall' | 'gierig' | 'starts' | 'starts_abkuehlen';
+/** Schrittweise: ganzes Verfahren, nur Startbelegung, nur Abkühlen von der jetzigen Anordnung */
+export type OptimizeStep = 'alles' | 'start' | 'abkuehlen';
+/** Ziel der Optimierung: in der Oberfläche immer 'kostendeckung' (die anderen Werte nur aus alten Szenarien und für Tests) */
+export type Objective = 'ertrag' | 'kostendeckung' | 'anzahl';
+
+export interface Economy {
+	/** Mindestertrag in Volllaststunden */
+	minFlh: number;
+	/** Park-Fixkosten in Anlagen-Äquivalenten */
+	fixShare: number;
+	/** Anlagen näher als das bilden einen Park (m) */
+	parkDistM: number;
+}
+
+export interface WindSettings {
+	wake: WakeModel;
+	/** Turbulenzintensität für das Gauß-Modell */
+	ti: number;
+	/** Mindestabstand in Rotordurchmessern: in Hauptwindrichtung (max.) / ohne Wind bzw. quer (min.) */
+	spacingAlong: number;
+	spacingAcross: number;
+	/** Stufe 3: Abstände frei (nur technisches Minimum `minSpacingD`) */
+	freeSpacing: boolean;
+	minSpacingD: number;
+	/** Windschwelle: mindestens dieser Anteil am Bruttoertrag des besten Standorts */
+	windThreshold: number;
+	/** Ganzer Rotor muss in der Fläche liegen (sonst nur der Turm) */
+	rotorInside: boolean;
+	/** Windrose drehen (Grad, im Uhrzeigersinn) */
+	roseRotate: number;
+	/** Hauptrichtung schärfen (>1) oder abflachen (<1); 1 = Daten */
+	roseSharpen: number;
+	/** Abschattung durch Gelände: Stärke 0..1 (0 = aus) */
+	terrainStrength: number;
+	/** Polygone (EPSG:31287): gesperrt nur für Windräder */
+	blocked: [number, number][][][];
+	/** Suchflächen: Optimierung nur darin (leer = überall) */
+	search: [number, number][][][];
+	objective: Objective;
+	economy: Economy | null;
+	/**
+	 * Mindest-Grenzertrag: eine Anlage darf nur dazukommen, wenn ihr Beitrag
+	 * (eigener Nettoertrag minus Verlust, den sie bei den übrigen eigenen
+	 * Anlagen verursacht) mindestens diesen Anteil ihres freien Bruttoertrags
+	 * erreicht (0 = aus).
+	 */
+	minMarginal: number;
+	/** Bestandsanlagen berücksichtigen (Abstand und Nachlauf): alle oder keine; Vorgabe alle */
+	existingMode?: 'alle' | 'keine';
+	/** Einzeln ignorierte Bestandsanlagen, Schlüssel existingKey(x, y) */
+	ignoredExisting?: string[];
+	/**
+	 * Wie die Kostendeckung optimiert wird: 'ueberschuss' (Vorgabe) = Ertragswert
+	 * minus Kosten (nimmt jede Fläche, die sich trägt); 'quote' = Kostendeckung
+	 * selbst (Verhältnis, verwirft Flächen unter dem Durchschnitt).
+	 */
+	costObjective?: 'quote' | 'ueberschuss';
+	/** Verfahren; Vorgabe 'starts_abkuehlen' */
+	method?: Method;
+	/** Überlagerung mehrerer Nachläufe; Vorgabe linear (PyWake LinearSum) */
+	superposition?: 'linear' | 'quadratisch';
+	/**
+	 * Abstandsform; Vorgabe „rose“: d(φ) = min + (max − min) · w(φ) aus der Windrose
+	 * (spacing.ts, max = spacingAlong, min = spacingAcross). „ellipse“ nach
+	 * Hauptwindrichtung, „rechteck“ (längs ODER quer) nur als Option ohne Oberfläche.
+	 */
+	spacingRule?: 'rose' | 'ellipse' | 'rechteck';
+	seed: number;
+}
+
+export interface TurbineResult {
+	id: string;
+	grossMWh: number;
+	netMWh: number;
+	lossPct: number;
+	flh: number;
+	/** Standort zulässig? Sonst Grund */
+	valid: boolean;
+	reason?: string;
+	/** mittlere Windgeschwindigkeit in Nabenhöhe (Windatlas) */
+	meanWs: number;
+	/** Abschattungswinkel gegen die Hauptwindrichtung (Grad) */
+	shelterDeg: number;
+}
+
+export interface EconomyResult {
+	parks: number;
+	coverage: number;
+	/** Überschuss in Anlagen-Äquivalenten (Ertragswert minus Kosten) */
+	surplus: number;
+	/** Kurve: Anzahl → Kostendeckung und Zielwert (für die drei Voreinstellungen) und Ertrag */
+	curve: { n: number; netGWh: number; coverage: [number, number, number]; score: [number, number, number] }[];
+	bestRange: [number, number];
+}
+
+export interface Evaluation {
+	turbines: TurbineResult[];
+	count: number;
+	mw: number;
+	grossGWh: number;
+	netGWh: number;
+	lossPct: number;
+	flh: number;
+	mwPerKm2: number;
+	areaKm2: number;
+	economy: EconomyResult | null;
+	/** Neues Bild der zulässigen Fläche, nur wenn sich die Maske geändert hat */
+	pieces?: { corners: [number, number][]; width: number; height: number; rgba: Uint8ClampedArray }[];
+	mainDirDeg?: number;
+}
+
+export interface OptimizeProgress {
+	turbines: Turbine[];
+	evaluation: Evaluation;
+	phase: string;
+	elapsedMs: number;
+	done: boolean;
+	/** Streuung über die Starts: bester/schlechtester Nettoertrag (GWh) */
+	spread: [number, number] | null;
+	/** Abschluss einer Phase: eine Zeile fürs Protokoll */
+	log?: string;
+}
+
+export interface WindInfo {
+	/** Häufigkeit je 10°-Sektor (Daten, ohne Drehen/Schärfen) */
+	freq: number[];
+	ratio: number[];
+	mainDirDeg: number;
+	/** Bild der zulässigen, windstarken Fläche und der Lee-Zonen */
+	pieces: { corners: [number, number][]; width: number; height: number; rgba: Uint8ClampedArray }[];
+	areaKm2: number;
+	turbine: { name: string; ratedKw: number; rotorM: number; hubM: number; source: string };
+	meanWs: [number, number];
+}
+
+/** Schlüssel einer Bestandsanlage: auf Meter gerundete Koordinaten (EPSG:31287). */
+export function existingKey(x: number, y: number): string {
+	return `${Math.round(x)}|${Math.round(y)}`;
+}

@@ -7,13 +7,11 @@
  * Abweichungen von den Vorgaben, Koordinaten auf ganze Meter gerundet und je
  * Ring deltakodiert. Beim Öffnen gilt der Inhalt als fremde Eingabe: Typen,
  * Wertebereiche und Mengen werden geprüft, die entpackte Größe ist begrenzt.
- *
- * Ältere Links aus dem Labor mit Windrad-Teil (Schlüssel g, w, wb, ws, wi, t)
- * öffnen weiter: dieser Teil wird übergangen, der Flächenteil gilt.
  */
 import type { CellRect } from './core/grid';
 import { FAMILIES, type Edit, type EditKind, type FamilyKey, type Params } from './core/model';
-import { defaultParams, MAX_AREA_KM2, type Scenario } from './state.svelte';
+import type { Turbine, WindSettings } from './wind/types';
+import { defaultParams, defaultWindSettings, MAX_AREA_KM2, type Scenario } from './state.svelte';
 
 export const SHARE_VERSION = '1';
 /** Grenzen für fremde Links */
@@ -24,7 +22,10 @@ export const LIMITS = {
 	ringsPerPoly: 50,
 	pointsPerRing: 5_000,
 	pointsTotal: 150_000,
+	turbines: 500,
 	selected: 300,
+	polys: 200,
+	ignored: 3_000,
 	festKeys: 200
 };
 
@@ -32,8 +33,8 @@ type XY = [number, number];
 type Ring = XY[];
 type Poly = Ring[];
 
-/** Szenario, wie es geteilt wird */
-export type Shared = Scenario;
+/** Szenario plus Stufe, wie es geteilt wird */
+export type Shared = Scenario & { stage: 'area' | 'wind' };
 
 // ---------------------------------------------------------------- Kodierung
 const encRing = (r: Ring): number[] => {
@@ -65,7 +66,17 @@ const encPoly = (p: Poly) => p.map(encRing);
 
 const KINDS: EditKind[] = ['add', 'remove', 'exclude', 'release'];
 
-export function compact(s: Shared): Record<string, unknown> {
+/** Unterschiede zu den Vorgaben (flach, nur einfache Werte) */
+function diffObj(cur: Record<string, unknown>, def: Record<string, unknown>, skip: string[] = []) {
+	const o: Record<string, unknown> = {};
+	for (const [k, v] of Object.entries(cur)) {
+		if (skip.includes(k) || v === undefined) continue;
+		if (JSON.stringify(v) !== JSON.stringify(def[k])) o[k] = v;
+	}
+	return o;
+}
+
+export function compact(s: Shared, withTurbines = true): Record<string, unknown> {
 	const dp = defaultParams();
 	const p: Record<string, unknown> = {};
 	const ab = Object.fromEntries(Object.entries(s.params.abstand).filter(([, v]) => v !== null));
@@ -78,6 +89,7 @@ export function compact(s: Shared): Record<string, unknown> {
 	if (off.length) p.off = off;
 
 	const o: Record<string, unknown> = { a: [s.area.c0, s.area.r0, s.area.c1, s.area.r1] };
+	if (s.stage === 'wind') o.g = 'w';
 	if (Object.keys(p).length) o.p = p;
 	if (s.edits.length)
 		o.e = s.edits.map((e) => {
@@ -86,6 +98,18 @@ export function compact(s: Shared): Record<string, unknown> {
 			return [k, extra, encPoly(e.rings)];
 		});
 	if (s.selectedPoints.length) o.s = s.selectedPoints.map(([x, y]) => [Math.round(x), Math.round(y)]);
+	const w = diffObj(s.wind as unknown as Record<string, unknown>, defaultWindSettings() as unknown as Record<string, unknown>, [
+		'blocked',
+		'search',
+		'ignoredExisting',
+		'seed'
+	]);
+	if (Object.keys(w).length) o.w = w;
+	if (s.wind.blocked.length) o.wb = s.wind.blocked.map(encPoly);
+	if (s.wind.search.length) o.ws = s.wind.search.map(encPoly);
+	if (s.wind.ignoredExisting?.length) o.wi = s.wind.ignoredExisting;
+	const own = s.turbines.filter((t) => !t.existing);
+	if (withTurbines && own.length) o.t = own.map((t) => [Math.round(t.x), Math.round(t.y), t.locked ? 1 : 0]);
 	if (s.quelle_sha256) o.q = s.quelle_sha256.slice(0, 16);
 	return o;
 }
@@ -130,8 +154,8 @@ function unb64url(s: string): Uint8Array {
 export class ShareError extends Error {}
 
 /** Payload für #s= */
-export async function encodeShare(s: Shared): Promise<string> {
-	const json = new TextEncoder().encode(JSON.stringify(compact(s)));
+export async function encodeShare(s: Shared, withTurbines = true): Promise<string> {
+	const json = new TextEncoder().encode(JSON.stringify(compact(s, withTurbines)));
 	return `${SHARE_VERSION}.${b64url(await pipe(json, new CompressionStream('deflate-raw')))}`;
 }
 
@@ -168,6 +192,27 @@ function readPoly(v: unknown, budget: { pts: number }): Poly {
 		return decRing(a as number[]);
 	});
 }
+
+const WIND_NUM: Record<string, [number, number]> = {
+	ti: [0.01, 0.5],
+	spacingAlong: [0.5, 30],
+	spacingAcross: [0.5, 30],
+	minSpacingD: [0.1, 30],
+	windThreshold: [0, 1],
+	roseRotate: [-360, 360],
+	roseSharpen: [0.05, 20],
+	terrainStrength: [0, 1],
+	minMarginal: [0, 1]
+};
+const WIND_ENUM: Record<string, readonly string[]> = {
+	wake: ['gauss', 'jensen'],
+	objective: ['ertrag', 'kostendeckung', 'anzahl'],
+	method: ['zufall', 'gierig', 'starts', 'starts_abkuehlen'],
+	existingMode: ['alle', 'keine'],
+	superposition: ['linear', 'quadratisch'],
+	spacingRule: ['rose', 'ellipse', 'rechteck']
+};
+const WIND_BOOL = ['freeSpacing', 'rotorInside'];
 
 /** Kompaktes JSON → geprüftes Szenario. pixelM für die Gebietsgröße. */
 export function expand(o: unknown, pixelM: number, maxKm2 = MAX_AREA_KM2): Shared {
@@ -219,7 +264,38 @@ export function expand(o: unknown, pixelM: number, maxKm2 = MAX_AREA_KM2): Share
 	};
 	const selectedPoints = (o.s === undefined ? [] : arr(o.s, LIMITS.selected, 'Flächenwahl')).map(pt);
 
-	// Windrad-Teil älterer Links (g, w, wb, ws, wi, t): bewusst übergangen.
+	const wind: WindSettings = defaultWindSettings();
+	if (o.w !== undefined) {
+		if (!isObj(o.w)) throw new ShareError('Ungültige Windeinstellungen im Link.');
+		const w = wind as unknown as Record<string, unknown>;
+		for (const [k, v] of Object.entries(o.w)) {
+			if (k in WIND_NUM) w[k] = num(v, ...WIND_NUM[k]);
+			else if (k in WIND_ENUM) w[k] = oneOf(v, WIND_ENUM[k]);
+			else if (WIND_BOOL.includes(k)) {
+				if (typeof v !== 'boolean') throw new ShareError('Ungültiger Wert im Link.');
+				w[k] = v;
+			} else if (k === 'economy') {
+				if (v === null) wind.economy = null;
+				else {
+					if (!isObj(v)) throw new ShareError('Ungültige Ökonomie im Link.');
+					wind.economy = { minFlh: num(v.minFlh, 0, 9000), fixShare: num(v.fixShare, 0, 100), parkDistM: num(v.parkDistM, 0, 100000) };
+				}
+			}
+			// unbekannte Schlüssel: ignorieren (neuere Version)
+		}
+	}
+	if (o.wb !== undefined) wind.blocked = arr(o.wb, LIMITS.polys, 'Ausschlüsse').map((p) => readPoly(p, budget));
+	if (o.ws !== undefined) wind.search = arr(o.ws, LIMITS.polys, 'Suchflächen').map((p) => readPoly(p, budget));
+	if (o.wi !== undefined)
+		wind.ignoredExisting = arr(o.wi, LIMITS.ignored, 'Bestandsanlagen').map((k) => {
+			if (typeof k !== 'string' || !/^-?\d{1,8}\|-?\d{1,8}$/.test(k)) throw new ShareError('Ungültige Bestandsanlage im Link.');
+			return k;
+		});
+
+	const turbines: Turbine[] = (o.t === undefined ? [] : arr(o.t, LIMITS.turbines, 'Windräder')).map((v) => {
+		const q = arr(v, 3, 'Windrad');
+		return { id: 'm' + newId(), x: int(q[0], -COORD, COORD), y: int(q[1], -COORD, COORD), locked: q[2] === 1 };
+	});
 
 	let q = '';
 	if (o.q !== undefined) {
@@ -235,7 +311,10 @@ export function expand(o: unknown, pixelM: number, maxKm2 = MAX_AREA_KM2): Share
 		params,
 		selected: [],
 		selectedPoints,
-		quelle_sha256: q
+		turbines,
+		wind,
+		quelle_sha256: q,
+		stage: o.g === 'w' && selectedPoints.length ? 'wind' : 'area'
 	};
 }
 

@@ -16,8 +16,11 @@ export interface LaborDataUrls {
 
 /** Produktname im Produzenten (abschichtung out/). */
 export const PRODUKT = 'flaechenlabor';
-/** Älteres Produkt (sandbox.*), nur noch als Übergang gelesen. */
-const ALT = 'sandbox';
+
+/** Windradlabor: Winddaten neben dem Flächenprodukt (Weibull A/k, Höhe; Windrosen). */
+export const WIND_FILES = { tif: 'sandbox_wind.tif', rosen: 'windrosen.json' };
+/** Absolute Adresse einer Labordatei (auch im Worker gültig). */
+export const laborFile = (name: string, base = LABOR_DATA_BASE) => abs(`${base}/${name}`);
 
 const abs = (u: string) => new URL(u, typeof location !== 'undefined' ? location.href : 'http://localhost/').href;
 
@@ -26,7 +29,7 @@ const abs = (u: string) => new URL(u, typeof location !== 'undefined' ? location
  * Seite zeigt dann „Labordaten nicht verfügbar“.
  */
 export async function findLaborData(base = LABOR_DATA_BASE): Promise<LaborDataUrls | null> {
-	for (const name of [PRODUKT, ALT]) {
+	for (const name of [PRODUKT]) {
 		const metaUrl = abs(`${base}/${name}.json`);
 		try {
 			const r = await fetch(metaUrl, { cache: 'no-cache' });

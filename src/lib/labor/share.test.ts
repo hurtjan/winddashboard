@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { decodeShare, encodeShare, expand, compact, ShareError, type Shared } from './share';
-import { defaultParams } from './state.svelte';
+import { defaultParams, defaultWindSettings } from './state.svelte';
 
 const ring = (cx: number, cy: number, r: number, n = 40): [number, number][] => {
 	const out: [number, number][] = [];
@@ -19,6 +19,11 @@ function sample(): Shared {
 	params.fest['natura2000'] = false;
 	params.hangMaxGrad = 20;
 	params.off = { seilbahn_geb: true };
+	const wind = defaultWindSettings();
+	wind.spacingAlong = 6.5;
+	wind.windThreshold = 0.8;
+	wind.blocked = [[ring(630000, 467000, 300)]];
+	wind.ignoredExisting = ['629100|466500'];
 	return {
 		format: 'winddashboard-labor',
 		version: 1,
@@ -32,7 +37,13 @@ function sample(): Shared {
 		params,
 		selected: [5],
 		selectedPoints: [[629525.4, 467100.6]],
-		quelle_sha256: 'abcdef0123456789abcdef0123456789'
+		turbines: [
+			{ id: 'x', x: 629525.4, y: 467099.6, locked: true },
+			{ id: 'y', x: 630100.2, y: 466640.9, locked: false }
+		],
+		wind,
+		quelle_sha256: 'abcdef0123456789abcdef0123456789',
+		stage: 'wind'
 	};
 }
 
@@ -45,6 +56,7 @@ describe('share', () => {
 		const d = await decodeShare(code, 25);
 		expect(d.area).toEqual(s.area);
 		expect(d.params).toEqual(s.params);
+		expect(d.stage).toBe('wind');
 		expect(d.edits.map((e) => [e.kind, e.family, e.buffer_m, e.fest])).toEqual(s.edits.map((e) => [e.kind, e.family, e.buffer_m, e.fest]));
 		// Rundung höchstens 0,5 m je Koordinate (Zellen sind 25 m)
 		for (let i = 0; i < s.edits.length; i++)
@@ -53,6 +65,14 @@ describe('share', () => {
 				expect(Math.abs(x - x2)).toBeLessThanOrEqual(0.5);
 				expect(Math.abs(y - y2)).toBeLessThanOrEqual(0.5);
 			});
+		expect(d.wind.spacingAlong).toBe(6.5);
+		expect(d.wind.windThreshold).toBe(0.8);
+		expect(d.wind.blocked[0][0].length).toBe(s.wind.blocked[0][0].length);
+		expect(d.wind.ignoredExisting).toEqual(['629100|466500']);
+		expect(d.turbines.map((t) => [t.x, t.y, t.locked])).toEqual([
+			[629525, 467100, true],
+			[630100, 466641, false]
+		]);
 		expect(d.selectedPoints).toEqual([[629525, 467101]]);
 		expect(d.quelle_sha256).toBe('abcdef0123456789');
 	});
@@ -60,22 +80,31 @@ describe('share', () => {
 	it('Vorgaben werden weggelassen', () => {
 		const s = sample();
 		s.params = defaultParams();
+		s.wind = defaultWindSettings();
 		s.edits = [];
+		s.turbines = [];
 		s.selectedPoints = [];
+		s.stage = 'area';
 		s.quelle_sha256 = '';
 		expect(compact(s)).toEqual({ a: [20800, 5000, 21400, 5600] });
 	});
 
-	it('alte Links mit Windrad-Teil öffnen den Flächenteil', () => {
-		const d = expand(
-			{ a: [20800, 5000, 21400, 5600], g: 'w', p: { hangMaxGrad: 20 }, s: [[629525, 467101]], w: { ti: 0.2 }, wb: [], t: [[629525, 467100, 1]] },
-			25
-		);
-		expect(d.area).toEqual({ c0: 20800, r0: 5000, c1: 21400, r1: 5600 });
-		expect(d.params.hangMaxGrad).toBe(20);
-		expect(d.selectedPoints).toEqual([[629525, 467101]]);
-		expect('turbines' in d).toBe(false);
-		expect('stage' in d).toBe(false);
+	it('ohne Windräder', async () => {
+		const d = await decodeShare(await encodeShare(sample(), false), 25);
+		expect(d.turbines).toEqual([]);
+	});
+
+	it('Links aus dem Flächenlabor (ohne Windrad-Teil) öffnen Stufe 1', async () => {
+		const s = sample();
+		s.stage = 'area';
+		s.turbines = [];
+		s.wind = defaultWindSettings();
+		const d = await decodeShare(await encodeShare(s), 25);
+		expect(d.stage).toBe('area');
+		expect(d.turbines).toEqual([]);
+		expect(d.params).toEqual(s.params);
+		// fester Link aus feat/flaechenlabor
+		expect(expand({ a: [20800, 5000, 21400, 5600], p: { hangMaxGrad: 20 } }, 25).stage).toBe('area');
 	});
 
 	it('lehnt kaputte und fremde Links ab', async () => {
@@ -85,8 +114,9 @@ describe('share', () => {
 		expect(() => expand({ a: [0, 0, 2000, 2000] }, 25)).toThrow(/größer/);
 		expect(() => expand({ a: [0, 0, 10, 10], p: { ab: { siedlung: 'x' } } }, 25)).toThrow(ShareError);
 		expect(() => expand({ a: [0, 0, 10, 10], p: { ab: { evil: 5 } } }, 25)).toThrow(ShareError);
-		expect(() => expand({ a: [0, 0, 10, 10], s: Array(301).fill([1, 1]) }, 25)).toThrow(/Zu viele/);
+		expect(() => expand({ a: [0, 0, 10, 10], t: Array(501).fill([1, 1, 1]) }, 25)).toThrow(/Zu viele/);
 		expect(() => expand({ a: [0, 0, 10, 10], e: [[0, 'hig', [[1, 2, Infinity, 1, 1, 1, 1, 1]]]] }, 25)).toThrow(ShareError);
+		expect(() => expand({ a: [0, 0, 10, 10], w: { ti: 1e9 } }, 25)).toThrow(ShareError);
 	});
 
 	it('begrenzt die entpackte Größe', async () => {

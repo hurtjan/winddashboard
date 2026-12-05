@@ -1,5 +1,6 @@
 import type { CellRect, LaborMeta } from '../core/grid';
-import type { ComputeResult, Edit, Params, PickSourceHit } from '../core/model';
+import type { ComputeResult, Edit, Params, PickSourceHit, Piece } from '../core/model';
+import type { OptimizeStep, Turbine, WindSettings, Evaluation, OptimizeProgress, WindInfo } from '../wind/types';
 
 export type Request =
 	| { type: 'init'; job: number; tifUrl: string; metaUrl: string }
@@ -9,6 +10,13 @@ export type Request =
 	| { type: 'pick'; job: number; x: number; y: number }
 	/** Quelle (oder HiG-NÖ-Zone) unter dem Punkt (EPSG:31287) als Polygone */
 	| { type: 'pick-source'; job: number; x: number; y: number }
+	| { type: 'wind-init'; job: number; ids: number[]; windTifUrl: string; rosesUrl: string; osmTurbines: [number, number][]; settings: WindSettings }
+	| { type: 'wind-eval'; job: number; turbines: Turbine[]; settings: WindSettings }
+	| { type: 'wind-optimize'; job: number; turbines: Turbine[]; settings: WindSettings; budgetMs: number; step?: OptimizeStep }
+	/** Windkarte (Global Wind Atlas 150 m) als Bild: mittlere Geschwindigkeit oder Bruttovolllaststunden */
+	| { type: 'wind-layer'; job: number; mode: 'ms' | 'flh' }
+	/** Wind an einem Punkt (EPSG:31287) für die Anzeige unter der Maus */
+	| { type: 'wind-at'; job: number; x: number; y: number }
 	| { type: 'cancel'; job: number };
 
 export interface PolygonOut {
@@ -26,6 +34,11 @@ export type Response =
 	| { type: 'loaded'; job: number; ms: number; cells: number }
 	| { type: 'result'; job: number; result: ComputeResult }
 	| { type: 'polygons'; job: number; polys: PolygonOut[] }
+	| { type: 'wind-ready'; job: number; info: WindInfo }
+	| { type: 'wind-eval'; job: number; eval: Evaluation }
+	| { type: 'wind-progress'; job: number; progress: OptimizeProgress }
+	| { type: 'wind-layer'; job: number; pieces: Piece[]; min: number; max: number }
+	| { type: 'wind-at'; job: number; ws: number | null; flh: number | null }
 	| { type: 'error'; job: number; message: string };
 
 /** Auftrag ohne Nummer (die vergibt der Client). */

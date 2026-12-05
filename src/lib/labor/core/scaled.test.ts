@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bandSkala, factor, hangSkalaAlt, toPhysical } from './scaled';
+import { bandSkala, factor, toPhysical, windSkala } from './scaled';
 
 describe('skalierte Bänder', () => {
 	it('uint16 mit Skala, 0 = keine Daten', () => {
@@ -15,8 +15,8 @@ describe('skalierte Bänder', () => {
 	it('Skala als Faktor oder als Multiplikator', () => {
 		expect(factor(0.01, 1)).toBe(0.01);
 		expect(factor(100, 1)).toBe(0.01);
-		expect(hangSkalaAlt({ hang_pct: 100 })).toBe(0.01);
-		expect(hangSkalaAlt(undefined)).toBe(0.01);
+		expect(windSkala({ weibull_k: 1000 }, 'weibull_k')).toBe(0.001);
+		expect(windSkala(undefined, 'hoehe')).toBe(0.1);
 	});
 	it('Skalen aus flaechenlabor.json: Rohwert × Skala', () => {
 		expect(bandSkala({ hang: 0.01, pd: 5, hoehe_klasse25: 25 }, 'pd')).toBe(5);
