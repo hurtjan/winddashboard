@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { STATIC_BUILD } from "$lib/config/staticBuild";
 	import { onMount } from "svelte";
 	import { fmtNumber } from "$lib/format";
 
@@ -74,6 +75,8 @@
 	).filter((y) => y <= MAX_YEAR - 1);
 
 	onMount(async () => {
+		// Statische Testversion: keine Abfrage an die Klimadashboard-API.
+		if (STATIC_BUILD) return;
 		try {
 			// `Jahresproduktion` ist eine gleitende Zwölfmonatssumme, täglich
 			// fortgeschrieben. Am 31.12. (in der Reihe: 30.12. 23:00 UTC = 31.12.

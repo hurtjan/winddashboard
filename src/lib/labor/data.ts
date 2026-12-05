@@ -1,4 +1,5 @@
 import { env } from '$env/dynamic/public';
+import { DATA_BASE } from '$lib/config/staticBuild';
 
 /**
  * Wo die Labordaten liegen (flaechenlabor.tif + flaechenlabor.json).
@@ -7,7 +8,8 @@ import { env } from '$env/dynamic/public';
  * Der Server muss HTTP-Range-Anfragen beantworten: Das TIF wird nur
  * stückweise für das gewählte Gebiet gelesen.
  */
-export const LABOR_DATA_BASE = (env.PUBLIC_LABOR_DATA_BASE || '/labor-data').replace(/\/+$/, '');
+// Statische Testversion: unter der geteilten Datenwurzel (DATA_BASE, sonst leer).
+export const LABOR_DATA_BASE = (env.PUBLIC_LABOR_DATA_BASE || `${DATA_BASE}/labor-data`).replace(/\/+$/, '');
 
 export interface LaborDataUrls {
 	tifUrl: string;

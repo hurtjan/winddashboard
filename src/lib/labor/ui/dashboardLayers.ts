@@ -1,4 +1,5 @@
 import type { Map as MlMap } from 'maplibre-gl';
+import { STATIC_BUILD, OSM_TURBINES_PATH, DATA_BASE } from '$lib/config/staticBuild';
 import {
 	POSSIBLE_ZONES_TILES,
 	POSSIBLE_ZONES_LAYER,
@@ -37,16 +38,22 @@ export function addDashboardLayers(map: MlMap, visible: boolean) {
 			maxzoom: POSSIBLE_ZONES_MAX_ZOOM,
 			attribution: '© Klimadashboard'
 		});
-	if (!map.getSource('dash-zones')) map.addSource('dash-zones', { type: 'geojson', data: '/data/official_zoning.json' });
-	if (!map.getSource('dash-hulls')) map.addSource('dash-hulls', { type: 'geojson', data: '/data/wka_bestand_ausserhalb_zonen.json' });
+	if (!map.getSource('dash-zones')) map.addSource('dash-zones', { type: 'geojson', data: `${DATA_BASE}/data/official_zoning.json` });
+	if (!map.getSource('dash-hulls')) map.addSource('dash-hulls', { type: 'geojson', data: `${DATA_BASE}/data/wka_bestand_ausserhalb_zonen.json` });
 	if (!map.getSource('dash-turbines'))
-		map.addSource('dash-turbines', {
-			type: 'vector',
-			tiles: [TURBINE_TILES],
-			minzoom: TURBINE_MIN_ZOOM,
-			maxzoom: TURBINE_MAX_ZOOM,
-			attribution: '© Klimadashboard'
-		});
+		map.addSource(
+			'dash-turbines',
+			// Statische Testversion: OSM-Anlagen statt des lizenzierten Datensatzes.
+			STATIC_BUILD
+				? { type: 'geojson', data: `${DATA_BASE}${OSM_TURBINES_PATH}`, attribution: '© OpenStreetMap-Mitwirkende (ODbL)' }
+				: {
+						type: 'vector',
+						tiles: [TURBINE_TILES],
+						minzoom: TURBINE_MIN_ZOOM,
+						maxzoom: TURBINE_MAX_ZOOM,
+						attribution: '© Klimadashboard'
+					}
+		);
 	if (map.getLayer(LAYERS[0])) return setDashboardVisible(map, visible);
 	const vis = { visibility: visible ? 'visible' : 'none' } as const;
 	map.addLayer({ id: 'dash-possible-fill', type: 'fill', source: 'dash-possible', 'source-layer': POSSIBLE_ZONES_LAYER, layout: vis, paint: { 'fill-color': '#2563eb', 'fill-opacity': 0.48 } }, B);
@@ -60,7 +67,7 @@ export function addDashboardLayers(map: MlMap, visible: boolean) {
 			id: 'dash-turbines',
 			type: 'circle',
 			source: 'dash-turbines',
-			'source-layer': TURBINE_LAYER,
+			...(STATIC_BUILD ? {} : { 'source-layer': TURBINE_LAYER }),
 			minzoom: 4.5,
 			layout: vis,
 			paint: {

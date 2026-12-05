@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { DATA_BASE } from "$lib/config/staticBuild";
+	import { base } from "$app/paths";
 	import { onMount } from 'svelte';
 	import { mapInstance } from '$lib/stores/windStore';
 
@@ -39,7 +41,7 @@
 	// ── Austria outline ────────────────────────────────────────────────────────
 	async function loadOutline() {
 		try {
-			const feat = await fetch('/data/austria_outline.json').then(r => r.json()) as
+			const feat = await fetch(`${DATA_BASE}/data/austria_outline.json`).then(r => r.json()) as
 				GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon>;
 			const geo = feat.geometry;
 			outlineRings = geo.type === 'Polygon'

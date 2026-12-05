@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { base } from "$app/paths";
 	// Methodik nach der Kurzfassung „Methodik_Kurzfassung_Website“ (November 2026),
 	// die die frühere, ausführliche Seite mit Band-Tabelle vollständig ersetzt.
 	// Abweichungen vom Dokument, abgestimmt am 18.11.2026:
@@ -138,7 +139,7 @@
 <nav class="border-b border-slate-200 bg-white sticky top-0 z-10">
 	<div class="max-w-4xl mx-auto px-4 sm:px-6 py-4 flex items-center gap-4">
 		<a
-			href="/"
+			href="{base}/"
 			class="flex items-center gap-2 text-sm font-semibold transition-colors rounded focus-visible:ring-2 focus-visible:ring-blue-400"
 			style="color: var(--blue-dark);"
 		>
@@ -188,7 +189,7 @@
 			Diese Seite erklärt, welche Daten wir verwenden, wie wir die Potenzialflächen berechnen und
 			was die Karte zeigt.
 		</p>
-		<p class="text-sm text-slate-600 mt-3">Letztes Update: Dezember 2026 · <a href="/changelog" class="underline underline-offset-2 hover:text-slate-900">Was sich geändert hat</a></p>
+		<p class="text-sm text-slate-600 mt-3">Letztes Update: Dezember 2026 · <a href="{base}/changelog" class="underline underline-offset-2 hover:text-slate-900">Was sich geändert hat</a></p>
 	</div>
 
 	<!--

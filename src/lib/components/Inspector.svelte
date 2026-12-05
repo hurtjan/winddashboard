@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { base } from "$app/paths";
 	import { selectedRegion, regionStats, zoneStats, storyComplete } from "$lib/stores/windStore";
 	import { infoCards, faqCategories } from "$lib/data/faq";
 	import type { InfoCard, GraphicKey } from "$lib/data/faq";
@@ -18,28 +19,28 @@
 		track('Story Replay');
 		selectedRegion.set(null);
 		storyComplete.set(false);
-		goto("/", { noScroll: true });
+		goto(`${base}/`, { noScroll: true });
 	}
 
 	const graphicSrc: Record<GraphicKey, string> = {
-		"winter-power": "/graphics/winterkraft.png",
-		"windrad-height": "/graphics/windrad-height.png",
-		"rotor-growth": "/graphics/rotordurchmesser.png",
-		"land-use": "/graphics/flaechenbedarf.jpg",
-		"repowering": "/graphics/repowering.png",
-		"bird-population": "/graphics/bird-population.png",
-		"sound-level": "/graphics/sound-level.png",
-		"infrasound": "/graphics/infraschall-vergleich.jpg",
-		"merit-order": "/graphics/merit-order.jpg",
-		"eag-marktpraemie": "/graphics/eag-marktpraemie.jpg",
+		"winter-power": `${base}/graphics/winterkraft.png`,
+		"windrad-height": `${base}/graphics/windrad-height.png`,
+		"rotor-growth": `${base}/graphics/rotordurchmesser.png`,
+		"land-use": `${base}/graphics/flaechenbedarf.jpg`,
+		"repowering": `${base}/graphics/repowering.png`,
+		"bird-population": `${base}/graphics/bird-population.png`,
+		"sound-level": `${base}/graphics/sound-level.png`,
+		"infrasound": `${base}/graphics/infraschall-vergleich.jpg`,
+		"merit-order": `${base}/graphics/merit-order.jpg`,
+		"eag-marktpraemie": `${base}/graphics/eag-marktpraemie.jpg`,
 	};
 
 	// Photo backgrounds for the bento grid tiles (by card id)
 	const bentoBg: Record<string, string> = {
-		"winter-power": "/images/winter.jpg",
-		"technical-data": "/images/powerplant.jpg",
-		"land-use": "/images/sky.jpg",
-		"repowering": "/images/repowering.jpg",
+		"winter-power": `${base}/images/winter.jpg`,
+		"technical-data": `${base}/images/powerplant.jpg`,
+		"land-use": `${base}/images/sky.jpg`,
+		"repowering": `${base}/images/repowering.jpg`,
 	};
 
 	// Die URL ist die Quelle der Wahrheit: jede Auswahl — Karte, Suche, Zurücksetzen
@@ -147,7 +148,7 @@
 		hat, will als Nächstes wissen, wie das gerechnet wurde — dort gehört er hin.
 	-->
 	<a
-		href="/methodik"
+		href="{base}/methodik"
 		class="inline-flex items-center gap-1.5 text-sm font-semibold rounded-full px-3 py-1.5 transition-colors mb-8"
 		style="background: #eef3ff; color: var(--blue-dark);"
 	>
@@ -210,7 +211,7 @@
 				Intro erneut ansehen
 			</button>
 			<a
-				href="/methodik"
+				href="{base}/methodik"
 				class="inline-flex items-center gap-1.5 text-sm font-semibold rounded-full px-3 py-1.5 transition-colors"
 				style="background: #eef3ff; color: var(--blue-dark);"
 			>

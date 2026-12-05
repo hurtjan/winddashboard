@@ -1,3 +1,4 @@
+import { STATIC_BUILD } from '$lib/config/staticBuild';
 import { error, redirect } from '@sveltejs/kit';
 import { statsForRegion } from '$lib/data/regionStats';
 import { regionStatsTable } from '$lib/server/regionStatsTable';
@@ -22,7 +23,8 @@ import type { EntryGenerator, PageServerLoad } from './$types';
  * braucht es einen neuen Build. Beides ändert sich nur mit neuen Lieferungen.
  */
 export const ssr = true;
-export const prerender = 'auto';
+// Statische Testversion: keine Gemeindeseiten (bräuchten die Regions-API).
+export const prerender = STATIC_BUILD ? false : 'auto';
 
 const API = 'https://base.klimadashboard.org/items/regions';
 const FIELDS = 'id,name,slug,code,layer,layer_label,postcodes,center,outline,parents';
@@ -31,6 +33,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Alle Slugs Österreichs (Gemeinden, Bezirke, Bundesländer) zum Vorrendern. */
 export const entries: EntryGenerator = async () => {
+	if (STATIC_BUILD) return [];
 	const params = new URLSearchParams({
 		'filter[country][_eq]': 'AT',
 		'filter[layer][_in]': 'municipality,district,state',

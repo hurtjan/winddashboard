@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { DATA_BASE } from "$lib/config/staticBuild";
+	import { base } from "$app/paths";
 	import { onMount, onDestroy } from 'svelte';
 	import { mapInstance, vizMode } from '$lib/stores/windStore';
 
@@ -22,7 +24,7 @@
 		const [{ Deck }, { HexagonLayer }, geo] = await Promise.all([
 			import('@deck.gl/core'),
 			import('@deck.gl/aggregation-layers'),
-			fetch('/data/zone_centroids.json').then(r => r.json()),
+			fetch(`${DATA_BASE}/data/zone_centroids.json`).then(r => r.json()),
 		]);
 
 		const features: any[] = geo.features;

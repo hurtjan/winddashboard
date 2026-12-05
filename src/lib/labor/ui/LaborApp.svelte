@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { STATIC_BUILD } from '$lib/config/staticBuild';
+	import { base as basePath } from "$app/paths";
 	import { onDestroy, onMount } from 'svelte';
 	import { dev } from '$app/environment';
 	import { replaceState } from '$app/navigation';
@@ -93,6 +95,7 @@
 			const maplibregl = (await import('maplibre-gl')).default;
 			await import('maplibre-gl/dist/maplibre-gl.css');
 			if (destroyed) return;
+			if (STATIC_BUILD) (await import('$lib/static/tileProtocol')).registerStaticTiles(maplibregl);
 			const m = new maplibregl.Map({
 				container: mapEl,
 				style: await loadStyle(base),
@@ -656,7 +659,7 @@
 
 <div class="labor" class:touch={device.touch} class:narrow={device.narrow} style:--sheet-h="{device.sheetPx}px">
 	<header>
-		<a href="/" class="back" onclick={backToMap}>← Karte</a>
+		<a href="{basePath}/" class="back" onclick={backToMap}>← Karte</a>
 		{#if device.narrow}
 			<strong class="stg">{st.stage === 'wind' ? 'Windradlabor' : 'Flächenlabor'}</strong>
 			{#if st.area}<span class="muted">{rectKm2(st.area).toFixed(0)} km²</span>{/if}
@@ -768,7 +771,7 @@
 					<div class="sel-k">Flächenlabor</div>
 					<p><b>Labordaten nicht verfügbar.</b></p>
 					<p>Die Rasterdaten für das Flächenlabor konnten nicht geladen werden. Die übrige Karte ist davon nicht betroffen.</p>
-					<a class="primary" href="/" onclick={backToMap}>Zurück zur Karte</a>
+					<a class="primary" href="{basePath}/" onclick={backToMap}>Zurück zur Karte</a>
 				</div>
 			{:else if st.stage === 'select' && !autoStart}
 				<div class="selectbox" class:docked={device.narrow}>

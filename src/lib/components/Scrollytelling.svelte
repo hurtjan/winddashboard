@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { DATA_BASE } from "$lib/config/staticBuild";
+	import { base } from "$app/paths";
 	import { onMount } from "svelte";
 	import { fly, fade, slide } from "svelte/transition";
 	import type { Snippet } from "svelte";
@@ -231,8 +233,8 @@
 	// ── Data loading ──────────────────────────────────────────────────────────
 	async function loadData() {
 		const [offGj, hullGj, statsTable] = await Promise.all([
-			fetch("/data/official_zoning.json").then((r) => r.json()),
-			fetch("/data/wka_bestand_ausserhalb_zonen.json").then((r) => r.json()),
+			fetch(`${DATA_BASE}/data/official_zoning.json`).then((r) => r.json()),
+			fetch(`${DATA_BASE}/data/wka_bestand_ausserhalb_zonen.json`).then((r) => r.json()),
 			loadRegionStats(),
 		]);
 		officialAreaHa = offGj.features.reduce(

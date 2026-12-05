@@ -13,6 +13,7 @@
 	import Sheet, { type Level } from './Sheet.svelte';
 	import WindRose from './WindRose.svelte';
 	import { TURBINE_LAYER, TURBINE_TILES } from '$lib/config/tiles';
+	import { STATIC_BUILD, OSM_TURBINES_PATH, DATA_BASE } from '$lib/config/staticBuild';
 	import { VectorTile } from '@mapbox/vector-tile';
 	import Pbf from 'pbf';
 	import EconomyPanel from './EconomyPanel.svelte';
@@ -163,6 +164,19 @@
 			return Math.floor(((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * n);
 		};
 		try {
+			if (STATIC_BUILD) {
+				// Statische Testversion: OSM-Anlagen aus dem Build (kein lizenzierter Datensatz).
+				const r = await fetch(`${DATA_BASE}${OSM_TURBINES_PATH}`);
+				if (!r.ok) throw new Error(`OSM-Anlagen ${r.status}`);
+				const fc = (await r.json()) as { features: { geometry: { coordinates: [number, number] } }[] };
+				const out: [number, number][] = [];
+				for (const f of fc.features) {
+					const [lon, lat] = f.geometry.coordinates;
+					if (lon >= sw[0] && lon <= ne[0] && lat >= sw[1] && lat <= ne[1]) out.push(toLambert(lon, lat));
+				}
+				osmNote = '';
+				return out;
+			}
 			const jobs: Promise<[number, number][]>[] = [];
 			for (let x = tx(sw[0]); x <= tx(ne[0]); x++)
 				for (let y = ty(ne[1]); y <= ty(sw[1]); y++)

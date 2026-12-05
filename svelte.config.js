@@ -1,5 +1,12 @@
 import vercel from '@sveltejs/adapter-vercel';
 import cloudflare from '@sveltejs/adapter-cloudflare';
+import adapterStatic from '@sveltejs/adapter-static';
+
+/**
+ * Statische Testversion für GitHub Pages: PUBLIC_STATIC_TILES=1, Basispfad aus
+ * BASE_PATH (z. B. /iqopi-wk-test). Bau: scripts/static/build_static.sh.
+ */
+const STATIC = process.env.PUBLIC_STATIC_TILES === '1';
 
 /**
  * Hosting: Cloudflare Workers (wrangler.jsonc), Umzug von Vercel am 24.11.2026.
@@ -12,7 +19,9 @@ import cloudflare from '@sveltejs/adapter-cloudflare';
  * Solange Vercel noch baut (Umstellungsphase), wählt die Umgebungsvariable
  * VERCEL dort weiter den Vercel-Adapter. Danach kann der Zweig weg.
  */
-const adapter = process.env.VERCEL
+const adapter = STATIC
+	? adapterStatic({ pages: 'build', assets: 'build', fallback: '404.html', strict: false })
+	: process.env.VERCEL
 	? // Frankfurt statt Washington (iad1): Publikum, Regions-API und
 		// Kachelserver sitzen in Europa.
 		vercel({ regions: ['fra1'] })
@@ -31,6 +40,7 @@ const config = {
 	},
 	kit: {
 		adapter,
+		...(STATIC ? { paths: { base: process.env.BASE_PATH ?? '', relative: false } } : {}),
 		prerender: {
 			// Für kanonische URLs und og:url (SeoHead liest $page.url.origin);
 			// ohne das stünde dort http://sveltekit-prerender.

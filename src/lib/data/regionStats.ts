@@ -1,3 +1,5 @@
+import { DATA_BASE } from "$lib/config/staticBuild";
+import { base } from "$app/paths";
 import type { Region, ZoneStats, OfficialZoneType } from '$lib/stores/windStore';
 
 /**
@@ -54,7 +56,7 @@ export interface RegionStatsTable {
 let cache: Promise<RegionStatsTable | null> | null = null;
 
 export function loadRegionStats(): Promise<RegionStatsTable | null> {
-	cache ??= fetch('/data/region_stats.json')
+	cache ??= fetch(`${DATA_BASE}/data/region_stats.json`)
 		.then((r) => (r.ok ? (r.json() as Promise<RegionStatsTable>) : null))
 		.catch(() => null);
 	return cache;
