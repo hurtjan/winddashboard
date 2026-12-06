@@ -228,7 +228,7 @@ const WIND_ENUM: Record<string, readonly string[]> = {
 	spacingRule: ['rose', 'ellipse', 'rechteck']
 };
 /** zonen: Zuschnitt auf gewidmete Zonen (seit 12/2026; fehlt = aus) */
-const WIND_BOOL = ['freeSpacing', 'rotorInside', 'zonen'];
+const WIND_BOOL = ['freeSpacing', 'rotorInside', 'zonen', 'enforceSpacing'];
 
 /** Siedlung/HiG in Lärm/Schatten (seit 12/2026): Ansicht und Umrisse; fehlen = Vorgaben */
 function readRx(v: Record<string, unknown>, out: { ansicht?: 'feld' | 'quellen'; umrisse?: boolean }) {

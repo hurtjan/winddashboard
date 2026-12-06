@@ -145,3 +145,23 @@ Speichern: Varianten stehen im Szenario (JSON, Felder `variants`,
 Anlagen, Kurzform; Kennzahlen rechnet das Labor beim Öffnen neu), solange
 zusammen höchstens 500 Anlagen; sonst nur die aktive. Ältere Links und
 Dateien ohne Varianten öffnen wie bisher.
+
+## Frei setzen innerhalb der Abstände
+
+„Platzieren → Abstände beim Setzen erzwingen“ (Vorgabe an = wie bisher;
+Feld `enforceSpacing`, fehlt = an). Aus: Setzen und Ziehen von Hand auch an
+unzulässigen Stellen – näher an Quellen oder Ausschlüssen (außerhalb der
+Potenzialfläche), am Flächenrand, in gesperrten Flächen, mit zu wenig Wind
+oder näher an anderen Anlagen als die Abstandsform verlangt. Solche Anlagen
+werden orange umrandet (rot bleibt für unzulässige Anlagen bei erzwungenen
+Abständen). Maus darüber bzw. Auswahl zeigt jede Unterschreitung mit Zahlen,
+z. B. „Siedlung (Wohnbauland): 79 m statt 1 200 m (1 121 m zu nah)“ oder
+„Anlage 2: 410 m statt 690 m (280 m zu nah)“. Die Quellabstände rechnet
+`AreaModel.sourceShortfall` mit den Einstellungen der letzten
+Flächenrechnung (Kreisregel auf Zellmitten wie in `compute`, Siedlung mit
+Länderregel; eigene Ausschlüsse mit Puffer; feste Ausschlusskriterien am
+Punkt).
+
+Der Optimierer hält immer alle Abstände ein. Fixierte (von Hand gesetzte)
+Anlagen lässt er stehen, auch wenn sie unzulässig sind, und hält zu ihnen
+Abstand; gelöste unzulässige Anlagen verwirft er.

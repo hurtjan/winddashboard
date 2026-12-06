@@ -38,6 +38,7 @@ export function defaultWindSettings(): WindSettings {
 		windThreshold: 0.85,
 		rotorInside: false,
 		edgeMarginM: 0,
+		enforceSpacing: true,
 		roseRotate: 0,
 		roseSharpen: 1,
 		terrainStrength: 0,

@@ -514,6 +514,56 @@ export class WindModel {
 		return null;
 	}
 
+	/** Nötiger Abstand (m) zwischen zwei Anlagen in Richtung (dx, dy) nach der gewählten Regel. */
+	private needDist(dx: number, dy: number, s: WindSettings, dirs: Dirs): number {
+		if (s.freeSpacing) return s.minSpacingD * D;
+		if (s.spacingRule === 'rechteck') {
+			// längs ODER quer: der kleinere nötige Abstand in dieser Richtung
+			const rad = (dirs.mainDeg * Math.PI) / 180;
+			const a = Math.abs(dx * Math.sin(rad) + dy * Math.cos(rad)), b = Math.abs(dx * Math.cos(rad) - dy * Math.sin(rad));
+			const d = Math.hypot(dx, dy) || 1;
+			return Math.min(a > 0 ? (s.spacingAlong * D * d) / a : Infinity, b > 0 ? (s.spacingAcross * D * d) / b : Infinity);
+		}
+		return this.roseOrEllipse(s, dirs, bearingDeg(dx, dy));
+	}
+
+	/**
+	 * Alle Verstöße einer Anlage mit Zahlen (für frei gesetzte Anlagen und
+	 * den Tooltip): Flächen-/Quellenabstände, Rand, Rotor, Wind, Anlagenabstände.
+	 */
+	private violationDetails(L: Layout, i: number, s: WindSettings, dirs: Dirs): string[] {
+		const t = L.t[i];
+		const m = (v: number) => `${Math.round(v).toLocaleString('de-AT')} m`;
+		const out: string[] = [];
+		const k = this.cell25(t.x, t.y);
+		if (k < 0 || !this.sel[k]) {
+			const sf = this.area.sourceShortfall?.(t.x, t.y) ?? [];
+			for (const f of sf)
+				out.push(f.need > 0 ? `${f.label}: ${m(f.dist)} statt ${m(f.need)} (${m(f.need - f.dist)} zu nah)` : `liegt in Ausschlusszone „${f.label}“`);
+			if (!sf.length) out.push('außerhalb der gewählten Flächen');
+		} else {
+			const edge = this.edgeDistM(k);
+			if ((s.edgeMarginM ?? 0) > 0 && edge < s.edgeMarginM!) out.push(`Flächenrand: ${m(edge)} statt ${m(s.edgeMarginM!)} (${m(s.edgeMarginM! - edge)} zu nah)`);
+			if (s.rotorInside && !this.rotorFits(t.x, t.y, k)) out.push(`Rotor ragt aus der Fläche (Rand ${m(edge)}, Rotorradius ${m(D / 2)})`);
+			const blocked = this.polyMask('blocked', s.blocked);
+			if (blocked && blocked[k]) out.push('in eigener gesperrter Fläche (Windradlabor)');
+			const thr = s.windThreshold * this.bestFlh();
+			const f = this.flhAt(t.x, t.y);
+			if (f < thr) out.push(`zu wenig Wind: ${Math.round(f)} h statt ${Math.round(thr)} h`);
+		}
+		const own = L.t.filter((u) => !u.existing);
+		for (let j = 0; j < L.n; j++) {
+			if (j === i) continue;
+			const u = L.t[j];
+			const dx = t.x - u.x, dy = t.y - u.y;
+			if (this.spacingOk(dx, dy, s, dirs)) continue;
+			const d = Math.hypot(dx, dy), need = this.needDist(dx, dy, s, dirs);
+			const who = u.existing ? 'Bestandsanlage' : `Anlage ${own.indexOf(u) + 1}`;
+			out.push(`${who}: ${m(d)} statt ${m(need)} (${m(Math.max(0, need - d))} zu nah)`);
+		}
+		return out;
+	}
+
 	/** Abstandsregel zwischen zwei Standorten. */
 	/** Erforderlicher Abstand (m) in Richtung φ nach der Abstandsform „Windrose“. */
 	private roseDist(s: WindSettings, dirs: Dirs, deg: number): number {
@@ -881,6 +931,7 @@ export class WindModel {
 						reason = L.t[j].existing ? 'zu nah an einer Bestandsanlage' : 'zu nah an einer anderen Anlage';
 						break;
 					}
+			const details = reason ? this.violationDetails(L, i, s, dirs) : undefined;
 			res.push({
 				id: t.id,
 				grossMWh: gMWh,
@@ -889,6 +940,7 @@ export class WindModel {
 				flh: nMWh / RATED_MW,
 				valid: !reason,
 				reason: reason ?? undefined,
+				details,
 				meanWs: L.meanWs[i],
 				shelterDeg: L.shelter[i]
 			});

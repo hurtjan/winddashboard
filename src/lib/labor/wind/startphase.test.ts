@@ -119,3 +119,41 @@ describe('Mehrere Lösungen in einem Lauf', () => {
 		}
 	}, 30000);
 });
+
+describe('Frei setzen (Abstände nicht erzwungen)', () => {
+	it('Bewertung nennt, welcher Abstand um wie viel unterschritten ist', () => {
+		const a = bigArea();
+		const W = a.w;
+		a.data.quellen[208 * W + 120] |= 1; // Siedlungszelle 20 Zellen (500 m) westlich der Turbine
+		const sel = SH.kompakt_10km2;
+		const wm = WindModel.forTest(a, sel, 7.8, 2.0, 200, ROSE);
+		const [x, y] = a.toXY(140.5, 208.5); // außerhalb (Fläche beginnt bei 150)
+		const [x2, y2] = a.toXY(200.5, 208.5);
+		const s = { ...BASE, enforceSpacing: false };
+		const ev = wm.evaluate(
+			[
+				{ id: 'a', x, y, locked: true },
+				{ id: 'b', x: x2, y: y2, locked: true },
+				{ id: 'c', x: x2 + 200, y: y2, locked: true }
+			],
+			s
+		);
+		const da = ev.turbines[0].details!;
+		// Tausender mit geschütztem Leerzeichen (de-AT)
+		expect(da.map((d) => d.replace(/\s/g, ' '))).toContain('S: 500 m statt 1 200 m (700 m zu nah)');
+		const dc = ev.turbines[2].details!;
+		expect(dc.some((d) => /^Anlage 2: 200 m statt [\d\s]+ m \([\d\s]+ m zu nah\)$/.test(d))).toBe(true);
+	});
+	it('Optimierer lässt fixierte unzulässige Anlagen stehen und hält zu ihnen Abstand', async () => {
+		const wm = WindModel.forTest(area, SH.kompakt_10km2, 7.8, 2.0, 200, ROSE);
+		const [x, y] = area.toXY(140.5, 208.5); // außerhalb der Fläche
+		const fixed = [{ id: 'f', x, y, locked: true }];
+		let last: OptimizeProgress | null = null;
+		await wm.optimize(fixed, BASE, 1000, { aborted: () => false, tick: async () => {}, progress: (p) => (last = p) });
+		const p = last!;
+		expect(p.turbines.find((t) => t.id === 'f')).toBeTruthy();
+		const ev = p.evaluation.turbines;
+		expect(ev.find((t) => t.id === 'f')!.valid).toBe(false);
+		for (const t of ev) if (t.id !== 'f') expect(t.valid, t.details?.join('; ')).toBe(true);
+	}, 30000);
+});

@@ -370,6 +370,10 @@
 	}
 
 	let pendingCheck: { id: string; revert: () => void } | null = null;
+	/** Abstände beim Setzen erzwingen (Vorgabe an) */
+	const enforce = () => st.wind.enforceSpacing !== false;
+	/** Tooltip über einer unzulässigen Anlage */
+	let turbTip = $state<{ px: number; py: number; lines: string[] } | null>(null);
 	function onEval(e: Evaluation) {
 		if (e.pieces && info) {
 			info.pieces = e.pieces;
@@ -379,7 +383,11 @@
 		ev = e;
 		if (pendingCheck) {
 			const r = e.turbines.find((t) => t.id === pendingCheck!.id);
-			if (r && !r.valid) {
+			if (r && !r.valid && !enforce()) {
+				// frei setzen: bleibt stehen, markiert
+				flash(`Abstand unterschritten: ${r.details?.[0] ?? r.reason}`);
+				pendingCheck = null;
+			} else if (r && !r.valid) {
 				flash(`Nicht zulässig: ${r.reason}`);
 				const rv = pendingCheck.revert;
 				pendingCheck = null;
@@ -428,6 +436,8 @@
 				pct: r ? `${Math.round(100 - r.lossPct)} %` : '',
 				locked: t.locked ? 1 : 0,
 				valid: r ? (r.valid ? 1 : 0) : 1,
+				// frei gesetzt (Abstände nicht erzwungen): orange statt rot
+				soft: enforce() ? 0 : 1,
 				sel: t.id === selectedId ? 1 : 0,
 				ex: 0
 			};
@@ -459,7 +469,7 @@
 				source: 'labor-turb',
 				filter: ['==', ['geometry-type'], 'Polygon'],
 				paint: {
-					'line-color': ['case', ['==', ['get', 'valid'], 0], '#e00000', ['==', ['get', 'sel'], 1], '#b00060', '#222'] as never,
+					'line-color': ['case', ['==', ['get', 'valid'], 0], ['case', ['==', ['get', 'soft'], 1], '#f28c00', '#e00000'], ['==', ['get', 'sel'], 1], '#b00060', '#222'] as never,
 					'line-width': ['case', ['==', ['get', 'valid'], 0], 3, ['==', ['get', 'locked'], 1], 2.5, 1] as never
 				}
 			});
@@ -979,10 +989,20 @@
 			}
 		};
 		const enter = () => (map.getCanvas().style.cursor = 'move');
-		const leave = () => (map.getCanvas().style.cursor = placing || measuring ? 'crosshair' : '');
+		const leave = () => {
+			map.getCanvas().style.cursor = placing || measuring ? 'crosshair' : '';
+			turbTip = null;
+		};
+		/** Tooltip: welcher Abstand um wie viel unterschritten ist */
+		const tip = (e: MapLayerMouseEvent) => {
+			const id = e.features?.[0]?.properties?.id as string | undefined;
+			const r = id ? res.get(id) : undefined;
+			turbTip = r && !r.valid && !drag ? { px: e.point.x, py: e.point.y, lines: r.details?.length ? r.details : [r.reason ?? 'unzulässig'] } : null;
+		};
 		map.on('mousedown', 'labor-turb-pt', down);
 		map.on('mouseenter', 'labor-turb-pt', enter);
 		map.on('mouseleave', 'labor-turb-pt', leave);
+		map.on('mousemove', 'labor-turb-pt', tip);
 		map.on('mousemove', move);
 		map.on('mousemove', hoverWind);
 		map.on('mouseout', hoverOut);
@@ -997,6 +1017,7 @@
 			map.off('mousedown', 'labor-turb-pt', down);
 			map.off('mouseenter', 'labor-turb-pt', enter);
 			map.off('mouseleave', 'labor-turb-pt', leave);
+			map.off('mousemove', 'labor-turb-pt', tip);
 			map.off('mousemove', move);
 			map.off('mousemove', hoverWind);
 			map.off('mouseout', hoverOut);
@@ -1030,6 +1051,10 @@
 		evaluate();
 	}
 
+	function setEnforce(on: boolean) {
+		st.wind.enforceSpacing = on;
+		drawTurbines();
+	}
 	function removeSelected() {
 		if (!selectedId) return;
 		checkpoint2();
@@ -1499,6 +1524,8 @@
 			{#if device.touch}Mit „Selbst setzen“ (oder Modus „Setzen“) setzt Tippen ein Windrad (fixiert); Tippen auf eine Anlage wählt sie, langes Drücken zieht sie.{:else}Klick setzt (fixiert), Ziehen verschiebt, Klick auf eine Anlage wählt sie. Taste <b>L</b> fixiert oder löst die ausgewählte Anlage, Entf löscht sie.{/if} Unzulässige Stellen rasten nicht ein. Fixierte Anlagen
 			bewegt der Optimierer nicht; erneutes Optimieren sucht von der jetzigen Anordnung weiter.
 		</p>
+		<label class="chk"><input type="checkbox" checked={enforce()} onchange={(e) => setEnforce((e.currentTarget as HTMLInputElement).checked)} /> Abstände beim Setzen erzwingen</label>
+		{#if !enforce()}<p class="small muted">Frei setzen: Anlagen dürfen näher an Quellen, Ausschlüssen, Rand und anderen Anlagen stehen; sie werden orange umrandet (Maus darüber bzw. Auswahl zeigt, welcher Abstand um wie viel unterschritten ist). Der Optimierer hält alle Abstände ein und lässt fixierte Anlagen stehen.</p>{/if}
 		<div class="btns small">
 			<button onclick={() => lockAll(true)}>alle fixieren</button>
 			<button onclick={() => lockAll(false)}>alle lösen</button>
@@ -1510,7 +1537,7 @@
 				{#if selRes}
 					<div>{fmt(selRes.netMWh / 1000, 2)} GWh netto · Verlust {fmt(selRes.lossPct)} % · {fmt(selRes.flh, 0)} h</div>
 					<div class="muted">Wind {fmt(selRes.meanWs)} m/s · Geländewinkel {fmt(selRes.shelterDeg)}°</div>
-					{#if !selRes.valid}<div class="warn">{selRes.reason}</div>{/if}
+					{#if !selRes.valid}<div class="warn">{selRes.reason}{#if selRes.details?.length}<ul class="viol">{#each selRes.details as d, i (i)}<li>{d}</li>{/each}</ul>{/if}</div>{/if}
 				{/if}
 				<div class="btns small">
 					<button onclick={() => toggleLock(sel.id)}>{sel.locked ? '🔓 lösen' : '🔒 fixieren'}{device.touch ? '' : ' (L)'}</button>
@@ -1927,6 +1954,12 @@
 		</div>
 	</div>
 {/if}
+{#if turbTip}
+	<div class="windtip turbtip" style:left="{turbTip.px + 14}px" style:top="{turbTip.py + 14}px">
+		{#each turbTip.lines as l, i (i)}<div>{l}</div>{/each}
+	</div>
+{/if}
+
 {#if windHover}
 	<div class="windtip" style:left="{windHover.px + 14}px" style:top="{windHover.py + 14}px">
 		{fmt(windHover.ws)} m/s · {fmt(windHover.flh, 0)} h brutto
@@ -1979,7 +2012,7 @@
 			<span class="sp"></span>
 			<button class="x" aria-label="Auswahl aufheben" onclick={() => ((selectedId = null), drawTurbines())}>✕</button>
 		</div>
-		{#if selRes && !selRes.valid}<div class="warn">{selRes.reason}</div>{/if}
+		{#if selRes && !selRes.valid}<div class="warn">{selRes.reason}{#if selRes.details?.length}<ul class="viol">{#each selRes.details as d, i (i)}<li>{d}</li>{/each}</ul>{/if}</div>{/if}
 		{#if selMore && selRes}
 			<div class="muted">{fmt(selRes.flh, 0)} h · Wind {fmt(selRes.meanWs)} m/s · Geländewinkel {fmt(selRes.shelterDeg)}°</div>
 		{/if}
@@ -2010,6 +2043,16 @@
 {/if}
 
 <style>
+	.turbtip {
+		border-left: 3px solid #f28c00;
+		max-width: 340px;
+		white-space: normal;
+	}
+	.viol {
+		margin: 0.2rem 0 0;
+		padding-left: 1rem;
+		font-weight: 400;
+	}
 	.vtbl {
 		overflow-x: auto;
 	}

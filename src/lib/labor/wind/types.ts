@@ -83,6 +83,12 @@ export interface WindSettings {
 	 */
 	spacingRule?: 'rose' | 'ellipse' | 'rechteck';
 	seed: number;
+	/**
+	 * Abstände beim Setzen von Hand erzwingen (Vorgabe, fehlt = an). Aus: Setzen
+	 * auch an unzulässigen Stellen, solche Anlagen werden markiert; der
+	 * Optimierer hält die Abstände immer ein und lässt fixierte stehen.
+	 */
+	enforceSpacing?: boolean;
 	/** Gewählte Flächen auf gewidmete Windkraftzonen zuschneiden (flaechenlabor.json `fest` Schlüssel `zonen`); fehlt = aus */
 	zonen?: boolean;
 	/** Reiter „Lärm“: Anzeige; Wind, Gelände und Bestand gelten auch für die Lärmgrenzen */
@@ -236,6 +242,8 @@ export interface TurbineResult {
 	/** Standort zulässig? Sonst Grund */
 	valid: boolean;
 	reason?: string;
+	/** alle unterschrittenen Abstände und Regeln mit Zahlen (nur bei unzulässigen Anlagen) */
+	details?: string[];
 	/** mittlere Windgeschwindigkeit in Nabenhöhe (Windatlas) */
 	meanWs: number;
 	/** Abschattungswinkel gegen die Hauptwindrichtung (Grad) */

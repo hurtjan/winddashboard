@@ -229,7 +229,83 @@ export class AreaModel {
 		return false;
 	}
 
+	/** Einstellungen der letzten Rechnung (für Abstandsangaben im Windradlabor) */
+	lastParams: Params | null = null;
+	lastEdits: Edit[] = [];
+
+	/**
+	 * Welche Abstände ein Punkt unterschreitet (frei gesetzte Windräder): je
+	 * Quellfamilie der nötige und der tatsächliche Abstand zur nächsten
+	 * Quellzelle (Zellmitten, Regel wie in compute), eigene Ausschlüsse mit
+	 * Puffer und feste Ausschlusskriterien am Punkt. Stand der letzten Rechnung.
+	 */
+	sourceShortfall(x: number, y: number): { label: string; need: number; dist: number }[] {
+		const p = this.lastParams ?? { abstand: {} as Params['abstand'], fest: {}, view: 'analyse' };
+		const [fx, fy] = this.toWin(x, y);
+		const c = Math.floor(fx), r = Math.floor(fy);
+		const { w, h } = this;
+		if (c < 0 || r < 0 || c >= w || r >= h) return [];
+		const pix = this.meta.pixel_m;
+		const i0 = r * w + c;
+		const out: { label: string; need: number; dist: number }[] = [];
+		const nearest = (mask: Uint8Array, needOf: (j: number) => number, maxNeed: number) => {
+			const R = Math.ceil(maxNeed / pix);
+			let worst: { need: number; dist: number } | null = null;
+			for (let yy = Math.max(0, r - R); yy <= Math.min(h - 1, r + R); yy++)
+				for (let xx = Math.max(0, c - R); xx <= Math.min(w - 1, c + R); xx++) {
+					const j = yy * w + xx;
+					if (!mask[j]) continue;
+					const d = Math.hypot(xx - c, yy - r) * pix;
+					const need = needOf(j);
+					if (d <= need && (!worst || need - d > worst.need - worst.dist)) worst = { need, dist: d };
+				}
+			return worst;
+		};
+		const land = this.data.land;
+		for (const fam of FAMILIES) {
+			if (p.off?.[fam] || !(fam in this.bit)) continue;
+			const def = this.meta.quellen.find((q) => q.key === fam);
+			const user = p.abstand[fam] ?? null;
+			const mask = this.source(fam, this.lastEdits).mask;
+			let needOf: (j: number) => number;
+			let maxNeed: number;
+			if (fam === 'siedlung') {
+				const je = this.meta.siedlung_abstand_je_land;
+				const grenze = this.meta.siedlung_abstand_grenze_m;
+				needOf = (j) => {
+					const name = this.meta.laender[String(land[j])];
+					const eigen = user ?? (name ? je[name] : grenze) ?? grenze;
+					return land[j] === land[i0] ? eigen : (user ?? Math.min(eigen, grenze));
+				};
+				maxNeed = user ?? Math.max(grenze, ...Object.values(je));
+			} else {
+				const a = user ?? def?.abstand_m ?? 0;
+				needOf = () => a;
+				maxNeed = a;
+			}
+			if (!(maxNeed > 0)) continue;
+			const wv = nearest(mask, needOf, maxNeed);
+			if (wv) out.push({ label: def?.label ?? fam, ...wv });
+		}
+		for (const e of this.lastEdits) {
+			if (e.kind !== 'exclude') continue;
+			const b = Math.max(0, e.buffer_m ?? 0);
+			const m = this.editMask(e);
+			if (m[i0]) out.push({ label: 'eigener Ausschluss', need: b, dist: 0 });
+			else if (b > 0) {
+				const wv = nearest(m, () => b, b);
+				if (wv) out.push({ label: 'eigener Ausschluss', ...wv });
+			}
+		}
+		const fest = this.data.fest[i0];
+		for (const f of this.meta.fest)
+			if (f.ausschluss && p.fest[f.key] !== false && (fest >> f.bit) & 1) out.push({ label: f.label, need: 0, dist: 0 });
+		return out;
+	}
+
 	async compute(params: Params, edits: Edit[], aborted: Abort, tick: () => Promise<void>): Promise<ComputeResult | null> {
+		this.lastParams = params;
+		this.lastEdits = edits;
 		const t: Record<string, number> = {};
 		let t0 = performance.now();
 		const lap = (k: string) => {
