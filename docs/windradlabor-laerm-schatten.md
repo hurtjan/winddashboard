@@ -317,3 +317,4 @@ Vorrang). Im Reiter Lärm bzw. Schatten:
 | `worker/protocol.ts`, `labor.worker.ts` | `impact-field`, `impact-at`, `rx-outlines` |
 | `wind/impact/receptors.ts` | Siedlung/HiG auf dem Feldgitter, Flächen, Kennzahlen (Test `receptors.test.ts`) |
 | `ui/ImpactPanel.svelte`, `NoisePanel.svelte`, `ShadowPanel.svelte`, `impactLayer.ts`, `rxLayer.ts` | Reiter und Kartenebenen |
+| `ui/roadLayer.ts` | Straßen über dem Farbfeld (Schalter „Straßen zeigen“, Vorgabe an): zusätzliche Ebenen auf der Vektorquelle der Grundkarte (OpenMapTiles `transportation`/`transportation_name`, keine neuen Daten); Autobahn/Schnellstraße kräftig, Haupt-/Landesstraßen deutlich, tertiary dezent, jeweils mit weißem Halo und Beschriftung (`ref`, sonst Name); unter Isolinien und Windrädern. Gleiche Quelle (`openmaptiles`) im Karten- wie im Luftbildstil |

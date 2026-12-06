@@ -12,6 +12,7 @@
 	import type { ExistingSel, ImpactAt, ImpactKind, ImpactStats, NoiseSettings, ShadowSettings, Turbine, RxAnsicht } from '../wind/types';
 	import { hideImpact, showImpact } from './impactLayer';
 	import { hideRx, showRx, type RxOutlines } from './rxLayer';
+	import { hideRoads, showRoads } from './roadLayer';
 
 	let {
 		kind,
@@ -69,6 +70,13 @@
 		if (rxOutline && (rxO.siedlung.length || rxO.hig.length)) showRx(map, rxO);
 		else hideRx(map);
 	});
+	/** Straßen über dem Feld (Schalter im Reiter, Vorgabe an) */
+	let roads = $state(true);
+	let fieldOn = $state(false);
+	$effect(() => {
+		if (roads && fieldOn) showRoads(map);
+		else hideRoads(map);
+	});
 	function zoomTo(b: [[number, number], [number, number]]) {
 		map.fitBounds(b, { padding: 90, maxZoom: 15, duration: 600 });
 	}
@@ -95,6 +103,7 @@
 		const my = ++seq;
 		if (!own.length) {
 			hideImpact(map);
+			fieldOn = false;
 			stats = null;
 			busy = false;
 			return;
@@ -122,6 +131,8 @@
 				);
 				if (!alive || my !== seq || !r.field) return;
 				await showImpact(map, r.field);
+				fieldOn = true;
+				if (roads) showRoads(map); // Reihenfolge nach neuen Ebenen auffrischen
 				if (!alive || my !== seq) {
 					if (!alive) hideImpact(map);
 					return;
@@ -217,6 +228,7 @@
 		map.off('movestart', clear);
 		hideImpact(map);
 		hideRx(map);
+		hideRoads(map);
 	});
 </script>
 
@@ -235,6 +247,7 @@
 </div>
 {#if stats?.note}<p class="small warn">{stats.note}</p>{/if}
 
+<label class="chk"><input type="checkbox" bind:checked={roads} /> Straßen zeigen (Autobahn, Haupt-/Landesstraßen)</label>
 <div class="legend">
 	{#each classes as c (c.label)}
 		<span class="cls"><i style:background={c.color}></i>{c.label}</span>
