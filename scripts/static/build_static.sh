@@ -21,9 +21,9 @@
 #   BASE_PATH  (/iqopi-wk-test)
 set -euo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
-PRODUCER="${PRODUCER:-/Users/jhurt/Documents/master_windkraft/abschichtung/out}"
+PRODUCER="${PRODUCER:-$REPO/../abschichtung/out}"
 PIPE_DIR="${PIPE_DIR:-$HOME/NoBackup/winddashboard/static-pipeline}"
-PY="${PY:-/Users/jhurt/Documents/master_windkraft/abschichtung/.venv/bin/python}"
+PY="${PY:-$REPO/../abschichtung/.venv/bin/python}"
 PY_TILES="${PY_TILES:-$HOME/NoBackup/winddashboard/pmtiles-venv/bin/python}"
 BASE_PATH="${BASE_PATH:-/iqopi-wk-test}"
 # Geteilte Datenwurzel; ungleich BASE_PATH = Vorschau ohne eigene Daten.
