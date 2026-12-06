@@ -15,8 +15,9 @@
 #   PIPE_DIR   Arbeitsverzeichnis der Kachel-Pipeline (~/NoBackup/winddashboard/static-pipeline)
 #   PY         Python mit rasterio/geopandas/shapely (abschichtung/.venv)
 #   PY_TILES   Python mit pmtiles, mercantile, pillow, mbutil, rasterio
-#   TURBINES_LICENSED  lizenzierte existing_turbines.geojson — NUR für die Zahl
-#              n_existing_turbines in den Potenzialflächen; geht nicht in den Build
+#   Bestandsanlagen: in der Kachel-Pipeline nur OSM (out/sandbox_wka_osm.json),
+#              nie die lizenzierte Datei — auch nicht für abgeleitete Zahlen
+#              wie n_existing_turbines.
 #   BASE_PATH  (/iqopi-wk-test)
 set -euo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -24,7 +25,6 @@ PRODUCER="${PRODUCER:-/Users/jhurt/Documents/master_windkraft/abschichtung/out}"
 PIPE_DIR="${PIPE_DIR:-$HOME/NoBackup/winddashboard/static-pipeline}"
 PY="${PY:-/Users/jhurt/Documents/master_windkraft/abschichtung/.venv/bin/python}"
 PY_TILES="${PY_TILES:-$HOME/NoBackup/winddashboard/pmtiles-venv/bin/python}"
-TURBINES_LICENSED="${TURBINES_LICENSED:-/Users/jhurt/Documents/master_windkraft/winddashboard/geodata/existing_turbines.geojson}"
 BASE_PATH="${BASE_PATH:-/iqopi-wk-test}"
 # Geteilte Datenwurzel; ungleich BASE_PATH = Vorschau ohne eigene Daten.
 DATA_BASE="${DATA_BASE:-$BASE_PATH}"
@@ -41,7 +41,9 @@ tiles() {
 	rm -rf "$PIPE_DIR"; mkdir -p "$PIPE_DIR/scripts/raster" "$PIPE_DIR/geodata"
 	cp "$REPO"/scripts/*.py "$PIPE_DIR/scripts/"
 	cp "$REPO"/geodata/* "$PIPE_DIR/geodata/"
-	cp "$TURBINES_LICENSED" "$PIPE_DIR/geodata/existing_turbines.geojson"
+	# Bestandsanlagen nur aus OSM (lizenzierte Datei darf nicht in Abgeleitetes)
+	rm -f "$PIPE_DIR/geodata/existing_turbines.geojson"
+	"$PY" "$REPO/scripts/static/osm_turbines_geojson.py" "$PRODUCER/sandbox_wka_osm.json" "$PIPE_DIR/geodata/existing_turbines.geojson"
 	cp "$PRODUCER/abschichtung.tif" "$PRODUCER/abschichtung.bands.json" "$PIPE_DIR/scripts/raster/"
 	cd "$PIPE_DIR"
 	"$PY" scripts/extract_band_geojson.py
