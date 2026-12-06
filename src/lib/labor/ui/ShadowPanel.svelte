@@ -48,7 +48,7 @@
 		in 5-min-Schritten ab 3° Sonnenhöhe; Empfänger 2 m über Grund, Rotor 172 m, Nabe 150 m, Reichweite 2 km. Gelände zwischen Empfänger und Rotor
 		verdeckt die Sonne (Höhenmodell 100 m). Gleichzeitiger Schatten mehrerer Anlagen zählt einmal{s.bestand && existing.mode !== 'keine'
 			? `; Bestand (Typ unbekannt) mit Rotor ${EXISTING.rotorM} m, Nabe ${EXISTING.hubM} m, nur dort gerechnet, wo auch die eigenen Windräder Schatten werfen können`
-			: ''}. Isolinien {s.anzeige === 'stunden' ? '10/30/60 h' : '30 min'}.
+			: ''}. Isolinien {s.anzeige === 'stunden' ? '10/30/60 h, 30 h gestrichelt (Orientierungswert)' : '30 min, gestrichelt (Orientierungswert)'}.
 	</p>
 	<p class="small muted">
 		Modellrechnung, kein Gutachten. Der wirkliche Schatten ist wegen Wolken, Windrichtung und Stillstand meist viel kürzer. Wirkt (noch) nicht auf die

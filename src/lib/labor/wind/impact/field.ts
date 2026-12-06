@@ -52,7 +52,6 @@ export const EX_NOISE_DMAX = 5000;
 export const EX_SHADOW_NEAR = SHADOW_RANGE;
 export const SHADOW_LEVELS_H = [10, 30, 60];
 export const SHADOW_LEVELS_MIN = [30];
-export const ZUSCHLAG_DB = 2;
 /**
  * Ersatzwerte für Bestandsanlagen aus OSM (Typ unbekannt): typische Anlage
  * der Jahre 2005–2016 im Osten Österreichs (2–3 MW, z. B. E-82, V90, SWT-2.3:
@@ -67,48 +66,48 @@ export { DEFAULT_NOISE, DEFAULT_SHADOW } from '../types';
 
 type RGBA = [number, number, number, number];
 /**
- * Farbklassen mit Schwerpunkt auf dem Bereich der Wahrnehmung und der
- * Richtwerte: fein um 35–45 dB(A) bzw. 30 h/Jahr und 30 min/Tag. Nahe an den
- * Anlagen (deutlich über dem Richtwert) nur noch blass grau – dort ist die
- * Frage ohnehin entschieden. Unter der ersten Klasse durchsichtig.
+ * Farbklassen, neutral und ohne Wertung (keine Ampel- oder Rottöne):
+ * Lärm einfarbig hell → dunkel (blaugrau → türkis → tiefblau, wie cividis/
+ * viridis), Schatten eigener Farbton (hell- → dunkelviolett). Fein abgestuft
+ * um 35–45 dB(A) bzw. 30 h/Jahr und 30 min/Tag. Nahe an den Anlagen nur noch
+ * blass grau. Unter der ersten Klasse durchsichtig.
  */
 type Cls = { lo: number; rgba: RGBA; label: string };
+const NEAR: RGBA = [120, 120, 120, 70];
 export const NOISE_CLASSES: Cls[] = [
-	{ lo: 28, rgba: [171, 217, 233, 110], label: '28–32 hörbar bei Stille' },
-	{ lo: 32, rgba: [255, 255, 178, 140], label: '32–35' },
-	{ lo: 35, rgba: [254, 217, 118, 165], label: '35–38' },
-	{ lo: 38, rgba: [253, 141, 60, 175], label: '38–40' },
-	{ lo: 40, rgba: [227, 26, 28, 180], label: '40–42' },
-	{ lo: 42, rgba: [153, 0, 51, 180], label: '42–45' },
-	{ lo: 45, rgba: [110, 110, 110, 70], label: '≥ 45 dB(A) nahe Anlage' }
+	{ lo: 28, rgba: [208, 222, 230, 120], label: '28–32 hörbar bei Stille' },
+	{ lo: 32, rgba: [168, 214, 214, 145], label: '32–35' },
+	{ lo: 35, rgba: [96, 191, 190, 165], label: '35–38 Bereich typischer Richtwerte' },
+	{ lo: 38, rgba: [48, 151, 173, 175], label: '38–40' },
+	{ lo: 40, rgba: [33, 102, 160, 180], label: '40–42' },
+	{ lo: 42, rgba: [30, 52, 128, 185], label: '42–45' },
+	{ lo: 45, rgba: NEAR, label: '≥ 45 dB(A) nahe Anlage' }
 ];
 
 /** Zuwachs durch die eigenen Windräder gegenüber dem Bestand allein (dB) */
 export const GAIN_CLASSES: Cls[] = [
-	{ lo: 0.5, rgba: [199, 233, 192, 120], label: '0,5–1' },
-	{ lo: 1, rgba: [254, 217, 118, 160], label: '1–3' },
-	{ lo: 3, rgba: [253, 141, 60, 175], label: '3–6' },
-	{ lo: 6, rgba: [227, 26, 28, 180], label: '6–10' },
-	{ lo: 10, rgba: [128, 0, 64, 180], label: '≥ 10 dB (Bestand kaum hörbar)' }
+	{ lo: 0.5, rgba: [208, 222, 230, 120], label: '0,5–1' },
+	{ lo: 1, rgba: [140, 204, 204, 155], label: '1–3' },
+	{ lo: 3, rgba: [48, 151, 173, 175], label: '3–6' },
+	{ lo: 6, rgba: [33, 102, 160, 180], label: '6–10' },
+	{ lo: 10, rgba: [30, 52, 128, 185], label: '≥ 10 dB (Bestand kaum hörbar)' }
 ];
 
-export const SHADOW_CLASSES_H: Cls[] = [
-	{ lo: 1, rgba: [218, 218, 235, 100], label: '1–10' },
-	{ lo: 10, rgba: [188, 189, 220, 140], label: '10–20' },
-	{ lo: 20, rgba: [128, 125, 186, 165], label: '20–30' },
-	{ lo: 30, rgba: [227, 26, 28, 175], label: '30–45' },
-	{ lo: 45, rgba: [153, 0, 51, 175], label: '45–60' },
-	{ lo: 60, rgba: [110, 110, 110, 70], label: '≥ 60 h/Jahr nahe Anlage' }
+const shadowClasses = (unit: string, ref: string): Cls[] => [
+	{ lo: 1, rgba: [234, 228, 242, 110], label: '1–10' },
+	{ lo: 10, rgba: [205, 196, 228, 140], label: '10–20' },
+	{ lo: 20, rgba: [166, 150, 205, 160], label: '20–30' },
+	{ lo: 30, rgba: [120, 92, 178, 175], label: `30–45 ${ref}` },
+	{ lo: 45, rgba: [80, 40, 135, 180], label: '45–60' },
+	{ lo: 60, rgba: NEAR, label: `≥ 60 ${unit} nahe Anlage` }
 ];
+export const SHADOW_CLASSES_H = shadowClasses('h/Jahr', 'ab Orientierungswert 30 h');
+export const SHADOW_CLASSES_MIN = shadowClasses('min/Tag', 'ab Orientierungswert 30 min');
 
-export const SHADOW_CLASSES_MIN: Cls[] = [
-	{ lo: 1, rgba: [218, 218, 235, 100], label: '1–10' },
-	{ lo: 10, rgba: [188, 189, 220, 140], label: '10–20' },
-	{ lo: 20, rgba: [128, 125, 186, 165], label: '20–30' },
-	{ lo: 30, rgba: [227, 26, 28, 175], label: '30–45' },
-	{ lo: 45, rgba: [153, 0, 51, 175], label: '45–60' },
-	{ lo: 60, rgba: [110, 110, 110, 70], label: '≥ 60 min/Tag nahe Anlage' }
-];
+/** Hervorgehobene Grenzlinie (kräftig, gestrichelt) mit sachlicher Beschriftung */
+export const NOISE_LIMIT = { level: 40, label: '40 dB(A) – typischer Nacht-Richtwert' };
+export const SHADOW_LIMIT_H = { level: 30, label: '30 h/Jahr – Orientierungswert (astronomisch)' };
+export const SHADOW_LIMIT_MIN = { level: 30, label: '30 min/Tag – Orientierungswert (astronomisch)' };
 
 /** Legende für die Panels (gleiche Farben wie die Karte) */
 export const legend = (cl: Cls[]) =>
@@ -215,7 +214,7 @@ export class ImpactModel {
 	}
 
 	noiseSources(turbines: Turbine[], s: NoiseSettings, sel: ExistingSel = ALL_EXISTING): NoiseSource[] {
-		const lw = lwaAt(s.ws) + (s.zuschlag ? ZUSCHLAG_DB : 0);
+		const lw = lwaAt(s.ws);
 		const own = this.own(turbines).map((t) => ({ x: t.x, y: t.y, z: this.terrain(t.x, t.y) + TURBINE.hubM, lw }));
 		if (!s.bestand) return own;
 		const ex = this.existingIn(sel, EX_NOISE_DMAX).map(([x, y]) => ({
@@ -315,7 +314,10 @@ export class ImpactModel {
 		const res: ImpactField = {
 			kind: 'laerm',
 			pieces: [render(g, L, classes, classes[0].lo)],
-			lines: levels.map((lv) => ({ level: lv, label: gain ? `+${lv} dB` : `${lv} dB`, coords: toWgs(isolines(g, L, lv)) })),
+			lines: levels.map((lv) => {
+				const strong = !gain && lv === NOISE_LIMIT.level;
+				return { level: lv, label: gain ? `+${lv} dB` : strong ? NOISE_LIMIT.label : `${lv} dB(A)`, strong, coords: toWgs(isolines(g, L, lv)) };
+			}),
 			stats: {
 				ms: performance.now() - t0,
 				cs: g.cs,
@@ -371,7 +373,11 @@ export class ImpactModel {
 		const res: ImpactField = {
 			kind: 'schatten',
 			pieces: [render(g, v, hours ? SHADOW_CLASSES_H : SHADOW_CLASSES_MIN, 0)],
-			lines: levels.map((lv) => ({ level: lv, label: hours ? `${lv} h` : `${lv} min`, coords: toWgs(isolines(g, v, lv)) })),
+			lines: levels.map((lv) => {
+				const lim = hours ? SHADOW_LIMIT_H : SHADOW_LIMIT_MIN;
+				const strong = lv === lim.level;
+				return { level: lv, label: strong ? lim.label : hours ? `${lv} h/Jahr` : `${lv} min/Tag`, strong, coords: toWgs(isolines(g, v, lv)) };
+			}),
 			stats: {
 				ms: performance.now() - t0,
 				cs,

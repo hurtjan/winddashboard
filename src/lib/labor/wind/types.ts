@@ -91,9 +91,7 @@ export interface WindSettings {
 export interface NoiseSettings {
 	/** Wind in Nabenhöhe (m/s) für die Schallleistung; 10 = Volllast (107,8 dB(A)) */
 	ws: number;
-	/** Sicherheitszuschlag +2 dB */
-	zuschlag: boolean;
-	/** Geländeabschirmung (Umweg über Geländekanten) */
+	/** Geländeabschirmung (Umweg über Geländekanten); Vorgabe an (Gutachten nach dem Interimsverfahren rechnen ohne) */
 	gelaende: boolean;
 	/**
 	 * Pegel der Windräder, Zusatz zum Hintergrund (braucht Hintergrunddaten)
@@ -105,7 +103,7 @@ export interface NoiseSettings {
 	bestand?: boolean;
 }
 
-export const DEFAULT_NOISE: NoiseSettings = { ws: 10, zuschlag: true, gelaende: false, anzeige: 'pegel', bestand: false };
+export const DEFAULT_NOISE: NoiseSettings = { ws: 10, gelaende: true, anzeige: 'pegel', bestand: false };
 export const DEFAULT_SHADOW: ShadowSettings = { anzeige: 'stunden', bestand: false };
 
 export interface ShadowSettings {
@@ -145,7 +143,8 @@ export interface ImpactField {
 	kind: ImpactKind;
 	pieces: { corners: [number, number][]; width: number; height: number; rgba: Uint8ClampedArray }[];
 	/** Isolinien in WGS84 (lon, lat) */
-	lines: { level: number; label: string; coords: [number, number][][] }[];
+	/** strong: hervorgehobene Grenzlinie (40 dB(A), 30 h, 30 min) */
+	lines: { level: number; label: string; strong?: boolean; coords: [number, number][][] }[];
 	stats: ImpactStats;
 }
 

@@ -37,7 +37,7 @@
 	const noEx = $derived(existing.mode === 'keine' || stats?.exAvail === 0);
 	const exHint = $derived(existing.mode === 'keine' ? 'Bestand ist abgeschaltet' : stats?.exAvail === 0 ? 'kein Bestand in Reichweite' : '');
 	const gain = $derived(stats?.anzeige === 'zuwachs');
-	const lw = $derived(lwaAt(s.ws) + (s.zuschlag ? 2 : 0));
+	const lw = $derived(lwaAt(s.ws));
 	const fmt = (v: number, d = 1) => v.toLocaleString('de-AT', { minimumFractionDigits: d, maximumFractionDigits: d });
 	const CLASSES = legend(NOISE_CLASSES);
 	const GAIN = legend(GAIN_CLASSES);
@@ -54,12 +54,12 @@
 				{/each}
 			</select>
 		</label>
-		<label class="chk"><input type="checkbox" checked={s.zuschlag} onchange={(e) => set({ zuschlag: (e.currentTarget as HTMLInputElement).checked })} /> Sicherheitszuschlag +2 dB</label>
 		<label class="chk" class:off={noEx}
 			><input type="checkbox" checked={!!s.bestand && !noEx} disabled={noEx} onchange={(e) => set({ bestand: (e.currentTarget as HTMLInputElement).checked })} />
 			Bestand einrechnen{exHint ? ` (${exHint})` : ''}</label
 		>
 		<label class="chk"><input type="checkbox" checked={s.gelaende} onchange={(e) => set({ gelaende: (e.currentTarget as HTMLInputElement).checked })} /> Geländeabschirmung</label>
+		<p class="small muted hint">Gutachten nach dem Interimsverfahren rechnen ohne Abschirmung – zum Vergleich abschalten.</p>
 		<label class="row">
 			Anzeige
 			<select value={s.anzeige} onchange={(e) => set({ anzeige: (e.currentTarget as HTMLSelectElement).value as NoiseSettings['anzeige'] })}>
@@ -75,7 +75,7 @@
 	<p class="small muted">
 		Rechnung wie in Schallprognosen nach dem Interimsverfahren (DIN ISO 9613-2 in Oktaven 63 Hz – 4 kHz, Bodendämpfung A<sub>gr</sub> = −3 dB, Luftdämpfung
 		bei 10 °C / 70 %, C<sub>met</sub> = 0{s.gelaende ? ', Abschirmung durch Gelände' : ', ohne Abschirmung'}); Oktavspektrum: LAI-Referenzspektrum.
-		Schallleistung {fmt(lw)} dB(A) je Anlage (V172, Mode PO7200{s.zuschlag ? ', +2 dB' : ''}), Nabe 150 m; Pegel {RECEIVER_H} m über Grund.{gain ? '' : ' Isolinien 35/40/45 dB(A).'}
+		Schallleistung {fmt(lw)} dB(A) je Anlage (V172, Mode PO7200, ohne Zuschlag), Nabe 150 m; Pegel {RECEIVER_H} m über Grund.{gain ? '' : ' Isolinien 35/40/45 dB(A), 40 dB(A) gestrichelt (typischer Nacht-Richtwert).'}
 	</p>
 	{#if s.bestand && !noEx}
 		<p class="small muted">

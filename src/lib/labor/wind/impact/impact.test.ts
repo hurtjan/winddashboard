@@ -19,7 +19,7 @@ import {
 import { refraction, sunPosition, sunTable, type SunTable } from './sun';
 import { shadowAt, shadowField } from './shadow';
 import { isolines } from './contour';
-import { ImpactModel, DEFAULT_NOISE, DEFAULT_SHADOW, gainOf, gainField, GAIN_MIN_TOTAL, EX_NOISE_DMAX } from './field';
+import { ImpactModel, DEFAULT_NOISE, DEFAULT_SHADOW, gainOf, gainField, GAIN_MIN_TOTAL, EX_NOISE_DMAX, NOISE_CLASSES, GAIN_CLASSES, SHADOW_CLASSES_H, SHADOW_CLASSES_MIN } from './field';
 import { existingKey } from '../types';
 
 const RAD = Math.PI / 180;
@@ -331,7 +331,7 @@ describe('Bestandsanlagen im ImpactModel', () => {
 		expect(r.stats.exAvail).toBe(1);
 		expect(r.stats.exN).toBe(1);
 		const at = m.at('laerm', 2500, -2000);
-		const hOwn = levelOne(107.8 + 2, Math.hypot(500, 145));
+		const hOwn = levelOne(107.8, Math.hypot(500, 145));
 		const hEx = levelOne(104, Math.hypot(500, 95));
 		expect(at.own!).toBeCloseTo(hOwn, 3);
 		expect(at.ex!).toBeCloseTo(hEx, 3);
@@ -379,7 +379,7 @@ describe('Bestandsanlagen im ImpactModel', () => {
 		expect(r.lines.map((l) => l.level)).toEqual([1, 3]);
 		// Punkt in der Mitte zwischen beiden (500 m): Zuwachs = L_gesamt − L_Bestand
 		const at = m.at('laerm', 2500, -2000);
-		const hOwn = levelOne(107.8 + 2, Math.hypot(500, 145));
+		const hOwn = levelOne(107.8, Math.hypot(500, 145));
 		const hEx = levelOne(104, Math.hypot(500, 95));
 		expect(at.anzeige).toBe('zuwachs');
 		expect(at.total!).toBeCloseTo(energySum([hOwn, hEx]), 3);
@@ -461,7 +461,7 @@ describe('Laufzeit', () => {
 
 	it('Lärm < 1 s (ohne und mit Geländeabschirmung) für 20 Anlagen', async () => {
 		const m = new ImpactModel(area, terrain);
-		const r = (await m.noise(turbines, DEFAULT_NOISE))!;
+		const r = (await m.noise(turbines, { ...DEFAULT_NOISE, gelaende: false }))!;
 		console.log(`Lärm: ${r.stats.cells} Zellen à ${r.stats.cs} m, ${r.stats.ms.toFixed(0)} ms`);
 		expect(r.stats.ms).toBeLessThan(1500);
 		const rg = (await m.noise(turbines, { ...DEFAULT_NOISE, gelaende: true }))!;
@@ -485,5 +485,29 @@ describe('Laufzeit', () => {
 		// Umschalten auf min/Tag ohne neue Rechnung
 		const r2 = (await m.shadow(turbines, { anzeige: 'minTag' }))!;
 		expect(r2.stats.ms).toBeLessThan(200);
+	}, 30000);
+});
+
+describe('Darstellung', () => {
+	it('Farbskalen ohne Rottöne, Vorgaben: kein Zuschlag, Geländeabschirmung an', () => {
+		for (const c of [...NOISE_CLASSES, ...GAIN_CLASSES, ...SHADOW_CLASSES_H, ...SHADOW_CLASSES_MIN]) {
+			const [r, g, b] = c.rgba;
+			// kein Rot/Orange/Gelb: Rot nie deutlich über Blau
+			expect(r - b).toBeLessThanOrEqual(10);
+			expect(g - b).toBeLessThanOrEqual(10);
+		}
+		expect('zuschlag' in DEFAULT_NOISE).toBe(false);
+		expect(DEFAULT_NOISE.gelaende).toBe(true);
+	});
+
+	it('Grenzlinie 40 dB(A) bzw. 30 h hervorgehoben und beschriftet', async () => {
+		const area = { meta: { origin: [0, 0] as [number, number], pixel_m: 25 }, data: { area: { c0: 0, r0: 0, c1: 120, r1: 120 } } };
+		const m = new ImpactModel(area, () => 200);
+		const own = [{ id: 'a', x: 1500, y: -1500, locked: true }];
+		const n = (await m.noise(own, { ...DEFAULT_NOISE, gelaende: false }))!;
+		expect(n.lines.filter((l) => l.strong).map((l) => [l.level, l.label])).toEqual([[40, '40 dB(A) – typischer Nacht-Richtwert']]);
+		const s = (await m.shadow(own, { anzeige: 'stunden' }))!;
+		expect(s.lines.filter((l) => l.strong).map((l) => l.level)).toEqual([30]);
+		expect(s.lines.find((l) => l.strong)!.label).toMatch(/Orientierungswert/);
 	}, 30000);
 });

@@ -280,7 +280,8 @@ export function expand(o: unknown, pixelM: number, maxKm2 = MAX_AREA_KM2): Share
 				// „bestand“ fehlt in Links von vor dem Schalter: Vorgabe (seit 12/2026 aus)
 				const n = { ...DEFAULT_NOISE };
 				if (v.ws !== undefined) n.ws = num(v.ws, 3, 10);
-				for (const b of ['zuschlag', 'gelaende', 'bestand'] as const)
+				// „zuschlag“ (+2 dB, bis 12/2026) gibt es nicht mehr: wird ignoriert
+				for (const b of ['gelaende', 'bestand'] as const)
 					if (v[b] !== undefined) {
 						if (typeof v[b] !== 'boolean') throw new ShareError('Ungültiger Wert im Link.');
 						n[b] = v[b] as boolean;

@@ -91,16 +91,19 @@ describe('share', () => {
 
 	it('Lärm- und Schatteneinstellungen: Rundreise, alte Links bekommen Vorgaben', async () => {
 		const s = sample();
-		s.wind = { ...s.wind, noise: { ws: 8, zuschlag: false, gelaende: true, anzeige: 'pegel', bestand: false }, shadow: { anzeige: 'minTag', bestand: true } };
+		s.wind = { ...s.wind, noise: { ws: 8, gelaende: false, anzeige: 'pegel', bestand: false }, shadow: { anzeige: 'minTag', bestand: true } };
 		const d = await decodeShare(await encodeShare(s), 25);
-		expect(d.wind.noise).toEqual({ ws: 8, zuschlag: false, gelaende: true, anzeige: 'pegel', bestand: false });
+		expect(d.wind.noise).toEqual({ ws: 8, gelaende: false, anzeige: 'pegel', bestand: false });
 		expect(d.wind.shadow).toEqual({ anzeige: 'minTag', bestand: true });
 		// Links von vor dem Bestand-Schalter: Vorgaben (seit 12/2026 Lärm und Schatten aus)
 		const pre = expand({ a: [20800, 5000, 21400, 5600], w: { noise: { ws: 8 }, shadow: { anzeige: 'minTag' } } }, 25);
 		expect(pre.wind.noise!.bestand).toBe(false);
 		// Links mit ausdrücklich eingeschaltetem Bestand und mit Zuwachs bleiben gültig
 		const on = expand({ a: [20800, 5000, 21400, 5600], w: { noise: { ws: 10, zuschlag: true, gelaende: false, anzeige: 'zuwachs', bestand: true } } }, 25);
-		expect(on.wind.noise).toEqual({ ws: 10, zuschlag: true, gelaende: false, anzeige: 'zuwachs', bestand: true });
+		// „zuschlag“ aus alten Links wird ignoriert (seit 12/2026 kein Zuschlag mehr)
+		expect(on.wind.noise).toEqual({ ws: 10, gelaende: false, anzeige: 'zuwachs', bestand: true });
+		// ohne „gelaende“: Vorgabe an
+		expect(pre.wind.noise!.gelaende).toBe(true);
 		expect(pre.wind.shadow).toEqual({ anzeige: 'minTag', bestand: false });
 		const old = expand({ a: [20800, 5000, 21400, 5600], g: 'w', s: [[1, 2]], w: { spacingAlong: 6 } }, 25);
 		expect(old.wind.noise).toEqual(defaultWindSettings().noise);

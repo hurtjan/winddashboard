@@ -74,7 +74,9 @@ L       = 10·lg Σ_j 10^(L_j/10), energetisch über alle Anlagen
   ed. 3), Wind in Nabenhöhe: 3–4 m/s 97,6 · 5 97,7 · 6 99,5 · 7 102,2 · 8 105,0 ·
   9 107,1 · ≥ 10 m/s 107,8 dB(A). Quelle: öffentlich aufgelegte
   UVP-Vorhabensbeschreibung „Windpark Königswiesen – St. Georgen am Walde“,
-  Tab. 13 (Angabe Vestas). Vorgabe Volllast 107,8 dB(A) + 2 dB Zuschlag.
+  Tab. 13 (Angabe Vestas). Vorgabe Volllast 107,8 dB(A), **ohne Zuschlag** (der
+  Schalter „Sicherheitszuschlag +2 dB“ ist seit 12/2026 entfernt; alte
+  Teilen-Links mit `zuschlag` ignorieren das Feld).
 
 **Handrechnung** (Test `impact.test.ts`, eine Anlage, L_WA 107,8 dB(A), Δh = 145 m):
 
@@ -84,7 +86,7 @@ L       = 10·lg Σ_j 10^(L_j/10), energetisch über alle Anlagen
 | 1000 m | 1010,46 | 71,09 | 19,3 · 27,4 · 31,0 · 32,3 · 30,0 · 21,9 · −5,4 | **36,76** | 34,69 (+2,1 dB) |
 
 Die +3 dB der Bodendämpfung werden zum Teil von der stärkeren Luftdämpfung der
-1–4-kHz-Oktaven aufgezehrt (mit 2 dB Zuschlag: 45,65 bzw. 38,76 dB(A)).
+1–4-kHz-Oktaven aufgezehrt.
 
 - **Bestand einrechnen** (Schalter, Vorgabe **aus** seit 12/2026 – neue
   Windräder sollen typisch dort stehen, wo noch keine sind; ältere Teilen-Links
@@ -114,15 +116,17 @@ Die +3 dB der Bodendämpfung werden zum Teil von der stärkeren Luftdämpfung de
   eigene und Bestand getrennt. Rechnung: zwei Felder (eigene, Bestand) statt
   einem, gleiche Kosten. Steht `anzeige: 'zuwachs'` ohne Bestand im Link,
   wird der Pegel mit Hinweis gezeigt.
-- Schalter **Geländeabschirmung** (Vorgabe aus, im Interimsverfahren für WEA
-  üblicherweise nicht angesetzt): je Anlage auf einem 100-m-Gitter bis 6 km der
+- Schalter **Geländeabschirmung** (Vorgabe **an** seit 12/2026; Gutachten nach dem
+  Interimsverfahren rechnen ohne Abschirmung – zum Vergleich abschalten, so
+  steht es auch im Reiter; Links ohne den Wert bekommen die Vorgabe): je Anlage auf einem 100-m-Gitter bis 6 km der
   Umweg `z` über die höchste Geländekante (Abtastung 100 m), je Oktave
   `D_z,j = 10·lg(3 + 20·z·f_j/340)` ≤ 20 dB (ISO 9613-2 Gl. 14, C₃ = 1,
   K_met = 1) und nach ISO 9613-2 `A_bar = D_z − A_gr`, also hinter einer Kante
   `A_gr + A_bar = D_z` (die −3 dB entfallen). Auf 25 m werden Anteil der
   abgeschirmten Ecken und deren mittlerer Umweg bilinear verfeinert (weicher
   Übergang an der Sichtgrenze).
-- Isolinien 35/40/45 dB(A); Farbklassen fein um 35–45 dB(A).
+- Isolinien 35/40/45 dB(A); Farbklassen fein um 35–45 dB(A). Darstellung siehe
+  Abschnitt „Darstellung“.
 - **Zusatz zum Hintergrund** ist nur vorbereitet: `ImpactModel.background`
   (L95 je Punkt) und `zusatz(L, L95) = 10·lg(1 + 10^((L − L95)/10))`. Die Datei
   `hintergrund_l95.tif` gibt es für das Labor noch nicht; die Auswahl ist
@@ -186,7 +190,23 @@ Die +3 dB der Bodendämpfung werden zum Teil von der stärkeren Luftdämpfung de
   nur dessen Zellen werden exakt geprüft. Rechnung in Teilen (alle 2 000
   Zeitschritte `tick`), neuere Aufträge brechen ab.
 - Isolinien 10/30/60 h bzw. 30 min/Tag. Farbskala betont den Bereich um die
-  Richtwerte; nahe den Anlagen nur blass grau. Schatten immer im 25-m-Raster.
+  Orientierungswerte; nahe den Anlagen nur blass grau. Schatten im 25-m-Raster
+  (am Handy zuerst 50 m).
+
+## Darstellung
+
+- **Neutrale Farben ohne Wertung** (keine Ampel- oder Rottöne, `field.ts`):
+  Lärm einfarbig hell → dunkel (hell blaugrau → türkis → tiefblau, Stil
+  cividis/viridis), Zuwachs in derselben Reihe, Schatten eigener Farbton
+  (hell- → dunkelviolett). Fein abgestuft um 35–45 dB(A) bzw. 30 h und
+  30 min, nahe den Anlagen blass grau. Legende sachlich: „hörbar bei Stille“,
+  „Bereich typischer Richtwerte“, „ab Orientierungswert 30 h“, „nahe Anlage“.
+  Legende und Karte kommen aus denselben Klassen.
+- **Isolinien** alle mit weißem Halo und Beschriftung; die Grenzlinie
+  (`strong`) am kräftigsten und gestrichelt: „40 dB(A) – typischer
+  Nacht-Richtwert“, „30 h/Jahr – Orientierungswert (astronomisch)“ bzw.
+  „30 min/Tag – Orientierungswert (astronomisch)“. Beim Zuwachs gibt es keine
+  Grenzlinie.
 
 ## Laufzeiten
 
