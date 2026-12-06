@@ -230,7 +230,7 @@
 	{:else if error}
 		<span class="warn">Fehler: {error}</span>
 	{:else if stats}
-		{own.length} {own.length === 1 ? 'Windrad' : 'Windräder'}{stats.exN ? ` + ${stats.exN} Bestand` : ''} · Raster {stats.cs} m · {fmt(stats.ms / 1000, 2)} s · höchstens {fmt(stats.max, kind === 'laerm' ? 1 : 0)} {unit}
+		{own.length} {own.length === 1 ? 'Windrad' : 'Windräder'}{stats.exN ? ` + ${stats.exN} Bestand` : ''} · Raster {stats.cs} m · {fmt(stats.ms / 1000, 2)} s · {kind === 'laerm' && stats.anzeige === 'hintergrund' ? 'Hintergrund höchstens' : kind === 'laerm' && stats.anzeige === 'zusatz' ? 'Zusatz höchstens +' : 'höchstens'} {fmt(stats.max, kind === 'laerm' ? 1 : 0)} {kind === 'laerm' && stats.anzeige === 'hintergrund' ? 'dB(A)' : unit}
 	{/if}
 </div>
 {#if stats?.note}<p class="small warn">{stats.note}</p>{/if}

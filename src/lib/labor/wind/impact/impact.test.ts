@@ -547,6 +547,12 @@ describe('Hintergrund L95 und „Wie viel lauter“', () => {
 		expect(at.value).toBeCloseTo(at.delta!, 9);
 		const h = (await m.noise(own, { ...DEFAULT_NOISE, anzeige: 'hintergrund' }))!;
 		expect(h.stats.max).toBeCloseTo(35, 6);
+		// Höchstwert = höchster Hintergrund im Gebiet, nicht der Zusatz/Pegel (Status „höchstens“)
+		data[(40 * 400) + 40] = 147; // 36,75 dB(A)
+		m.backgroundId = 'b';
+		const h2 = (await m.noise(own, { ...DEFAULT_NOISE, anzeige: 'hintergrund' }))!;
+		expect(h2.stats.max).toBeCloseTo(36.75, 6);
+		expect(h2.stats.anzeige).toBe('hintergrund');
 		expect(m.at('laerm', 2500, -2000).value).toBeCloseTo(35, 9);
 		m.background = null;
 		m.backgroundId = '';
