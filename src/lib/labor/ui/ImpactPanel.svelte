@@ -208,12 +208,34 @@
 	let tipX = 0;
 	let tipY = 0;
 	const clear = () => ((tip = null), (tipMsg = ''));
-	/** Tooltip im Fenster halten, am Finger über dem Finger */
-	const place = (x: number, y: number) => {
-		const w = typeof window === 'undefined' ? 390 : window.innerWidth;
-		const touch = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
-		return { left: touch ? Math.max(Math.min(150, w / 2), Math.min(w - Math.min(150, w / 2), x)) : Math.max(6, Math.min(w - 6, x + 14)), top: touch ? Math.max(6, y - 24) : y + 14, flip: touch };
-	};
+	const isTouch = () => typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
+	/**
+	 * Tooltip an <body> hängen (sonst liegt er im Stapel des Seitenpanels bzw. Sheets
+	 * unter der Karte) und ganz im Fenster halten: an der Maus rechts unterhalb (am
+	 * Rand gespiegelt), am Finger darüber (oben am Rand darunter).
+	 */
+	function tipAt(node: HTMLElement, p: { x: number; y: number; key?: unknown }) {
+		document.body.appendChild(node);
+		const upd = (q: { x: number; y: number }) => {
+			const W = window.innerWidth, H = window.innerHeight;
+			const r = node.getBoundingClientRect();
+			let left: number, top: number;
+			if (isTouch()) {
+				left = q.x - r.width / 2;
+				top = q.y - 28 - r.height;
+				if (top < 6) top = q.y + 28;
+			} else {
+				left = q.x + 14;
+				if (left + r.width > W - 6) left = q.x - 14 - r.width;
+				top = q.y + 14;
+				if (top + r.height > H - 6) top = q.y - 14 - r.height;
+			}
+			node.style.left = `${Math.max(6, Math.min(W - r.width - 6, left))}px`;
+			node.style.top = `${Math.max(6, Math.min(H - r.height - 6, top))}px`;
+		};
+		upd(p);
+		return { update: upd, destroy: () => node.remove() };
+	}
 
 	onMount(() => {
 		loadRx();
@@ -313,16 +335,16 @@
 {/if}
 
 {#if tipMsg}
-	{@const q = place(tipX, tipY)}
-	<div class="tip" class:flip={q.flip} style:left="{q.left}px" style:top="{q.top}px">{tipMsg}</div>
+	<div class="tip" class:touch={isTouch()} role="status" use:tipAt={{ x: tipX, y: tipY, key: tipMsg }}>{tipMsg}</div>
 {/if}
 {#if tip}
-	{@const q = place(tip.x, tip.y)}
-	<div class="tip" class:flip={q.flip} style:left="{q.left}px" style:top="{q.top}px">
+	<div class="tip" class:touch={isTouch()} role="status" use:tipAt={{ x: tip.x, y: tip.y, key: tip.at }}>
 		{#if tip.at.quelle}<div class="q">{QUELLE[tip.at.quelle]}</div>{/if}
 		{#if tip.at.kind === 'laerm' && tip.at.anzeige === 'zuwachs'}
 			<b>+{fmt(tip.at.value ?? 0)} dB</b> durch eigene · gesamt {fmt(tip.at.total ?? 0)} dB(A)
-		{:else if tip.at.kind === 'laerm' && (tip.at.anzeige === 'zusatz' || tip.at.anzeige === 'hintergrund')}
+		{:else if tip.at.kind === 'laerm' && tip.at.anzeige === 'hintergrund'}
+			Hintergrund <b>{fmt(tip.at.bg ?? 0)} dB(A)</b>{#if own.length} · Windräder {tip.at.wea != null ? fmt(tip.at.wea) : '–'} dB · +{fmt(tip.at.delta ?? 0)} dB{/if}
+		{:else if tip.at.kind === 'laerm' && tip.at.anzeige === 'zusatz'}
 			Windräder <b>{tip.at.wea != null ? fmt(tip.at.wea) : '–'} dB</b> · Hintergrund <b>{fmt(tip.at.bg ?? 0)} dB</b> · <b>+{fmt(tip.at.delta ?? 0)} dB</b>
 		{:else if tip.at.kind === 'laerm'}
 			<b>{fmt(tip.at.value ?? 0)} dB(A)</b>{tip.at.exN ? ' gesamt' : ''}
@@ -387,21 +409,23 @@
 	}
 	.tip {
 		position: fixed;
-		z-index: 50;
+		left: -9999px;
+		top: 0;
+		z-index: 1000;
 		pointer-events: none;
-		background: rgba(20, 20, 20, 0.88);
+		background: rgba(17, 24, 39, 0.94);
 		color: #fff;
-		font-size: 11px;
-		padding: 3px 7px;
-		border-radius: 3px;
+		font-size: 12px;
+		line-height: 1.35;
+		padding: 4px 8px;
+		border-radius: 4px;
+		box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
 		white-space: nowrap;
 		font-variant-numeric: tabular-nums;
 	}
-	.tip.flip {
-		transform: translate(-50%, -100%);
-		font-size: 12px;
-		padding: 4px 8px;
-		line-height: 1.3;
+	.tip.touch {
+		font-size: 13px;
+		padding: 5px 9px;
 		white-space: normal;
 		max-width: min(300px, calc(100vw - 12px));
 	}
