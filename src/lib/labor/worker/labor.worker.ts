@@ -4,7 +4,8 @@
  * rechnet dort. Aufträge tragen eine Nummer; kommt während einer Rechnung ein
  * neuerer Auftrag, bricht die alte zwischen zwei Stufen ab („neuester gewinnt").
  */
-import { fromUrl, type GeoTIFF } from 'geotiff';
+import type { GeoTIFF } from 'geotiff';
+import { openTiff } from '../core/rangeTiff';
 import { bandSkala } from '../core/scaled';
 import type { LaborMeta, CellRect } from '../core/grid';
 import { AreaModel, type Edit, type Params } from '../core/model';
@@ -53,7 +54,7 @@ const files = new Map<string, Promise<GeoTIFF>>();
 const openFile = (name: string) => {
 	let f = files.get(name);
 	if (!f) {
-		f = fromUrl(new URL(name, metaBase).href, { allowFullFile: false });
+		f = openTiff(new URL(name, metaBase).href);
 		files.set(name, f);
 	}
 	return f;
@@ -99,12 +100,17 @@ self.onmessage = async (ev: MessageEvent<Request>) => {
 			case 'init': {
 				meta = (await (await fetch(msg.metaUrl)).json()) as LaborMeta;
 				metaBase = new URL(msg.metaUrl, self.location.href).href;
-				tiff = await fromUrl(msg.tifUrl, { allowFullFile: false });
+				tiff = await openTiff(msg.tifUrl);
 				post({ type: 'ready', job: msg.job, meta });
 				break;
 			}
 			case 'area': {
 				latestJob = msg.job;
+				// Altes Gebiet sofort verwerfen: Aufträge während des Ladens dürfen nicht
+				// noch auf dem alten Fenster rechnen (Link geöffnet, während das Labor offen ist)
+				model = null;
+				wind = null;
+				impact = null;
 				const t0 = performance.now();
 				const b = await readNamed(msg.win);
 				const hang = b.hang ? hangToPct100(b.hang, bandSkala(meta!.skalen, 'hang')) : undefined;

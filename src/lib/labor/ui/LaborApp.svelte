@@ -613,9 +613,13 @@
 		st.turbines = s.turbines ?? [];
 		if (s.wind) st.wind = { ...st.wind, ...s.wind };
 		await confirmArea(s.area);
-		// Auswahl über Punkte wiederherstellen, sobald gerechnet ist
+		// Auswahl über Punkte wiederherstellen, sobald im neuen Gebiet gerechnet ist.
+		// Nur Ergebnisse von Aufträgen nach dem Laden zählen: War das Labor schon
+		// offen (Link per hashchange, z. B. am Handy im selben Tab), kam vorher noch
+		// ein Ergebnis aus dem alten Gebiet; die Auswahl ging dann ins Leere.
+		const after = client!.lastJob;
 		const off = client!.on(async (m) => {
-			if (m.type !== 'result') return;
+			if (m.type !== 'result' || m.job <= after) return;
 			off();
 			const ids = await Promise.all(
 				(s.selectedPoints ?? []).map(([x, y]) => client!.request({ type: 'pick', x, y }, 'pick'))

@@ -55,6 +55,11 @@ export class LaborClient {
 		});
 	}
 
+	/** zuletzt vergebene Auftragsnummer (alles danach Gesendete ist neuer) */
+	get lastJob(): number {
+		return this.job;
+	}
+
 	terminate() {
 		this.worker.terminate();
 	}

@@ -21,7 +21,7 @@
  * φ = 1 − Stärke · min(1, Winkel/10°) · 0,5 — eine Annahme, kein Buchwert —,
  * danach durch das Gebietsmittel geteilt: im Mittel bleibt der Windatlas.
  */
-import { fromUrl } from 'geotiff';
+import { openTiff } from '../core/rangeTiff';
 import type { AreaModel, Piece } from '../core/model';
 import { edtSquared } from '../core/edt';
 import { fillPolygon, labelComponents } from '../core/raster';
@@ -182,7 +182,7 @@ export class WindModel {
 		const r0 = Math.floor(win.r0 / f) - margin;
 		const c1 = Math.ceil(win.c1 / f) + margin;
 		const r1 = Math.ceil(win.r1 / f) + margin;
-		const tiff = await fromUrl(url, { allowFullFile: false });
+		const tiff = await openTiff(url);
 		const img = await tiff.getImage();
 		const W = img.getWidth();
 		const Hh = img.getHeight();

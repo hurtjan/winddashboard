@@ -361,6 +361,19 @@ Bandzahl einer Datei nicht zur JSON passen, `quelle_sha256` nicht zum
    beide TIFs `206` liefern.
 5. Ändert sich der Ort, `PUBLIC_LABOR_DATA_BASE` setzen und neu bauen.
 
+### Lesen ohne Browser-Cache
+
+Alle TIFs werden über `core/rangeTiff.ts` mit `fetch(…, { cache: 'no-store' })`
+gelesen. Chrome lieferte beim zweiten Öffnen eines Links (Datei schon im
+Cache) für eine Range-Anfrage aus dem Cache einen leeren Körper (206, 0 Byte);
+geotiff meldete „buffer error“ und das Windradlabor startete nicht (lokal und
+auf GitHub Pages, Handy und Desktop). Antworten, deren Länge nicht zu
+`Content-Range` passt, werden bis zu zweimal neu angefragt.
+
+Ein Link, der bei offenem Labor geöffnet wird (`hashchange`, am Handy im selben
+Tab üblich), stellt die Flächenwahl erst aus einem Ergebnis des neuen Gebiets
+wieder her; der Worker verwirft das alte Gebiet zu Beginn des Ladens.
+
 ### Verhalten bei fehlenden Daten
 
 `findLaborData()` probiert die JSON. Ist sie nicht erreichbar oder ungültig,
