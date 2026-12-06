@@ -11,6 +11,7 @@
  */
 
 import { edtSquared } from './edt';
+import { bandSkala } from './scaled';
 import { DIFF_GAINED, DIFF_LOST, EIGEN_MAP_RGBA, srcRgbaForFamily, rgbaForFamily, rgbaForFest, type RGBA } from '../ui/palette';
 import { fillPolygon, labelComponents, traceComponents, ringsToPolygons, type Ring } from './raster';
 import type { CellRect, LaborMeta } from './grid';
@@ -688,13 +689,12 @@ export function thresholdBits(
 	const useHoehe = params.hoeheMax != null && !!hoehe && fixedBit['hoehe'] !== undefined;
 	if (!useHang && !useHoehe && !useWind) return null;
 	const windBit = useWind ? 1 << fixedBit['wind'] : 0;
-	const m = meta as { skalen?: Record<string, number>; pd_skala?: number; hoehe_klasse_m?: number };
-	// Rohwert × Skala = W/m² (flaechenlabor.json `skalen.pd`, älter `pd_skala`)
-	const pdSkala = m.skalen?.pd ?? m.pd_skala ?? 0.1;
+	// Rohwert × Skala = W/m² bzw. m (flaechenlabor.json `skalen`)
+	const pdSkala = bandSkala(meta.skalen, 'pd');
 	const hangBit = useHang ? 1 << fixedBit['hang'] : 0;
 	const hoeheBit = useHoehe ? 1 << fixedBit['hoehe'] : 0;
 	const skHang = 0.01; // Hang immer Prozent × 100 (Worker)
-	const klasse = m.skalen?.hoehe_klasse25 ?? m.hoehe_klasse_m ?? 25;
+	const klasse = bandSkala(meta.skalen, 'hoehe_klasse25');
 	return {
 		clear: ~(hangBit | hoeheBit | windBit),
 		// Wind: ausgeschlossen, wenn keine Daten oder pd < min

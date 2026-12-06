@@ -42,6 +42,8 @@ bestehende Dateien:
 Fehlen die Daten, zeigt `/flaechenlabor` „Labordaten nicht verfügbar"; der Rest
 des Dashboards ist nicht betroffen.
 
+Hintergrund, Designentscheidungen und Betrieb: [`docs/flaechenlabor.md`](docs/flaechenlabor.md).
+
 ---
 
 ## Überblick
@@ -1025,13 +1027,17 @@ im Code sollte grob aktuell gehalten werden.
 
 ## Schritt 7 – Flächenlabor-Daten
 
-**Was:** genau ein Produkt aus dem Produzenten-Repo (abschichtung, `out/`):
+**Was:** ein Produkt aus dem Produzenten-Repo (abschichtung, `out/`,
+`make export-flaechenlabor`), verteilt auf drei Dateien. Alle drei gehören
+zusammen:
 
 | Datei | Inhalt |
 |---|---|
-| `flaechenlabor.tif` | uint16, 25-m-Gitter EPSG:31287 wie `abschichtung.tif`, Bänder in der Reihenfolge von `baender`: `quellen`, `fest`, `land`, `referenz`, `hoehe_klasse25`, `hang`, `pd`; 0 = keine Daten. Gekachelt (COG), damit Range-Anfragen nur das gewählte Gebiet holen |
-| `flaechenlabor.json` | Gitter (`width`, `height`, `origin`, `pixel_m`), `baender`, `skalen` (Rohwert × Skala = Wert: `hang` 0,01 → %, `pd` 5 → W/m², `hoehe_klasse25` 25 → m), Bit-Tabellen `quellen`/`fest`/`referenz`, Länder, Vorgaben, `quelle_sha256` |
-| ggf. `flaechenlabor_gelaende.tif` | nur falls das Produkt geteilt werden musste; steht dann in der JSON unter `zusatz: [{datei, baender}]` |
+| `flaechenlabor.tif` | 5 × uint16, 25-m-Gitter EPSG:31287 wie `abschichtung.tif`, Bänder in der Reihenfolge von `baender`: `quellen`, `fest`, `land`, `referenz`, `hoehe_klasse25`; 0 = keine Daten. Gekachelt, damit Range-Anfragen nur das gewählte Gebiet holen (50,3 MB) |
+| `flaechenlabor_gelaende.tif` | 2 × uint16, gleiches Gitter: `hang`, `pd`; steht in der JSON unter `zusatz: [{"datei": "flaechenlabor_gelaende.tif", "baender": ["hang", "pd"]}]` (58,6 MB) |
+| `flaechenlabor.json` | Gitter (`width`, `height`, `origin`, `pixel_m`), `baender`, `zusatz`, `skalen` (Rohwert × Skala = Wert: `hang` 0,01 → %, `pd` 5 → W/m², `hoehe_klasse25` 25 → m), Bit-Tabellen `quellen`/`fest`/`referenz`, Länder, Vorgaben, `quelle_sha256` |
+
+Geteilt ist das Produkt, weil manche Hoster höchstens 100 MB je Datei annehmen.
 
 Die App liest die Bänder **nach Namen**, nicht nach Position.
 
@@ -1041,7 +1047,8 @@ Skalen in `sandbox_wind.json`; 100-m-Raster) und `windrosen.json`. Das Skript
 nimmt sie mit, wenn sie im `out/` liegen. Bestandsanlagen kommen aus den
 Anlagen-Vektorkacheln der Karte, keine eigene Datei.
 
-**Prüfen und kopieren** (lokal, Daten landen in `static/labor-data/`, gitignored):
+**Prüfen und kopieren** (lokal, alle drei Dateien landen in `static/labor-data/`, gitignored;
+das Skript kopiert die JSON, die Hauptdatei und jede Datei aus `zusatz`):
 
 ```bash
 LABOR_OUT=../abschichtung/out npm run stage-data
@@ -1059,11 +1066,14 @@ läuft dann normal.
 ```bash
 LABOR_OUT=../abschichtung/out LABOR_ZIEL=/tmp/labor-upload python3 scripts/stage_static_data.py
 S=root@data.klimadashboard.org; T=/var/www/tiles/labor   # Ordner: Vorschlag
-scp /tmp/labor-upload/flaechenlabor.tif  $S:$T/flaechenlabor.tif.part
-scp /tmp/labor-upload/flaechenlabor.json $S:$T/flaechenlabor.json.part
+for f in flaechenlabor.json flaechenlabor.tif flaechenlabor_gelaende.tif; do
+  scp /tmp/labor-upload/$f $S:$T/$f.part
+done
 ssh $S "cd $T && for f in *.part; do mv \$f \${f%.part}; done"
 # Range prüfen: muss 206 Partial Content liefern
-curl -sI -H 'Range: bytes=0-1023' https://tiles.winddashboard.at/labor/flaechenlabor.tif | head -1
+for f in flaechenlabor.tif flaechenlabor_gelaende.tif; do
+  curl -sI -H 'Range: bytes=0-1023' https://tiles.winddashboard.at/labor/$f | head -1
+done
 ```
 
 Danach `PUBLIC_LABOR_DATA_BASE` in `wrangler.jsonc` auf den Ordner setzen
@@ -1079,7 +1089,7 @@ Danach `PUBLIC_LABOR_DATA_BASE` in `wrangler.jsonc` auf den Ordner setzen
 - Ein CDN davor darf Range-Anfragen nicht in Vollabrufe umwandeln
   (Cloudflare-Cache hält Range ein, sofern die Datei cachebar ist).
 - **Nicht als Cloudflare-Worker-Asset:** Workers Static Assets nehmen höchstens
-  25 MiB je Datei; das TIF ist rund 100 MB. Ob und wie Cloudflare das für uns
+  25 MiB je Datei; die TIFs sind 50,3 und 58,6 MB. Ob und wie Cloudflare das für uns
   sonst trägt, ist offen — naheliegend sind der Kachelserver (Apache kann Range)
   oder ein R2-Bucket mit eigener Domain.
 

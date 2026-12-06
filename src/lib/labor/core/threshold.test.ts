@@ -3,9 +3,8 @@ import { thresholdBits, type Params } from './model';
 import type { LaborMeta } from './grid';
 
 // Synthetisch: Bits wie der Produzent (hang: pct > tan(15°)·100, hoehe: m > 2500)
-const meta = { hoehe_klasse_m: 25 } as unknown as LaborMeta;
+const meta = { skalen: { hoehe_klasse25: 25, hang: 0.01, pd: 5 } } as unknown as LaborMeta;
 const fixedBit = { hang: 10, hoehe: 11, wind: 12 };
-const meta2 = { hoehe_klasse_m: 25, pd_skala: 0.1 } as unknown as LaborMeta;
 const n = 20000;
 const hang = new Uint16Array(n);
 const hoehe = new Uint16Array(n);
