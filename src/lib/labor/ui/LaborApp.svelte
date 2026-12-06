@@ -606,6 +606,8 @@
 			selectedPoints: st.selected.map((id) => areas.get(id)).filter(Boolean).map((a) => [a!.x, a!.y]),
 			turbines: $state.snapshot(st.turbines),
 			wind: $state.snapshot(st.wind),
+			variants: $state.snapshot(st.variants) as Scenario['variants'],
+			activeVariant: st.activeVariant,
 			quelle_sha256: meta?.quelle_sha256 ?? '',
 			stage: st.stage === 'wind' ? 'wind' : 'area'
 		};
@@ -620,6 +622,8 @@
 		st.edits = s.edits;
 		st.params = s.params;
 		st.turbines = s.turbines ?? [];
+		st.variants = s.variants ?? [];
+		st.activeVariant = s.activeVariant ?? null;
 		if (s.wind) {
 			// „minMarginal“ (Mindest-Grenzertrag) aus alten Dateien wirkt nicht mehr
 			const { minMarginal: _mm, ...w } = s.wind as typeof s.wind & { minMarginal?: number };

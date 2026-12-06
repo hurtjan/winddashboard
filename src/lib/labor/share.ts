@@ -10,7 +10,7 @@
  */
 import type { CellRect } from './core/grid';
 import { FAMILIES, type Edit, type EditKind, type FamilyKey, type Params } from './core/model';
-import { DEFAULT_NOISE, DEFAULT_NOISE_LIMIT, DEFAULT_SHADOW, type Turbine, type WindSettings } from './wind/types';
+import { DEFAULT_NOISE, DEFAULT_NOISE_LIMIT, DEFAULT_SHADOW, type Turbine, type Variant, type WindSettings } from './wind/types';
 import { defaultParams, defaultWindSettings, MAX_AREA_KM2, type Scenario } from './state.svelte';
 
 export const SHARE_VERSION = '1';
@@ -26,7 +26,8 @@ export const LIMITS = {
 	selected: 300,
 	polys: 200,
 	ignored: 3_000,
-	festKeys: 200
+	festKeys: 200,
+	variants: 26
 };
 
 type XY = [number, number];
@@ -111,6 +112,19 @@ export function compact(s: Shared, withTurbines = true): Record<string, unknown>
 	const own = s.turbines.filter((t) => !t.existing);
 	if (withTurbines && own.length) o.t = own.map((t) => [Math.round(t.x), Math.round(t.y), t.locked ? 1 : 0]);
 	if (s.quelle_sha256) o.q = s.quelle_sha256.slice(0, 16);
+	// Varianten (seit 12/2026): Name, Herkunft, Anlagen; Kennzahlen rechnet das Labor neu.
+	// Passen nicht alle unter die Anlagen-Grenze, nur die aktive.
+	const vs = s.variants ?? [];
+	if (withTurbines && vs.length) {
+		const enc = (v: (typeof vs)[number]) => [v.name.slice(0, 40), v.source[0], v.turbines.filter((t) => !t.existing).map((t) => [Math.round(t.x), Math.round(t.y), t.locked ? 1 : 0]), v.settings.slice(0, 160)];
+		const total = vs.reduce((a, v) => a + v.turbines.length, 0);
+		const act = vs.find((v) => v.id === s.activeVariant);
+		const list = total <= LIMITS.turbines && vs.length <= LIMITS.variants ? vs : act ? [act] : [];
+		if (list.length) {
+			o.vv = list.map(enc);
+			if (act) o.va = list.indexOf(act);
+		}
+	}
 	return o;
 }
 
@@ -344,6 +358,28 @@ export function expand(o: unknown, pixelM: number, maxKm2 = MAX_AREA_KM2): Share
 		return { id: 'm' + newId(), x: int(q[0], -COORD, COORD), y: int(q[1], -COORD, COORD), locked: q[2] === 1 };
 	});
 
+	// Varianten (seit 12/2026); fehlen in älteren Links
+	const variants: Variant[] = [];
+	let activeVariant: string | null = null;
+	if (o.vv !== undefined) {
+		let budgetT = 0;
+		arr(o.vv, LIMITS.variants, 'Varianten').forEach((ev, i) => {
+			const e = arr(ev, 4, 'Variante');
+			if (typeof e[0] !== 'string' || !e[0].length || e[0].length > 40) throw new ShareError('Ungültiger Variantenname im Link.');
+			const src = oneOf(e[1], ['o', 'm', 'h'] as const);
+			const ts = arr(e[2], LIMITS.turbines, 'Windräder').map((v) => {
+				const q = arr(v, 3, 'Windrad');
+				return { id: 'm' + newId(), x: int(q[0], -COORD, COORD), y: int(q[1], -COORD, COORD), locked: q[2] === 1 };
+			});
+			budgetT += ts.length;
+			if (budgetT > LIMITS.turbines * 2) throw new ShareError('Zu viele Windräder im Link.');
+			const settings = e[3] === undefined ? '' : e[3];
+			if (typeof settings !== 'string' || settings.length > 160) throw new ShareError('Ungültige Variante im Link.');
+			variants.push({ id: `v${i}${newId()}`, name: e[0], source: src === 'o' ? 'optimierer' : src === 'm' ? 'muster' : 'hand', created: '', turbines: ts, settings, metrics: null });
+		});
+		if (o.va !== undefined) activeVariant = variants[int(o.va, 0, variants.length - 1)].id;
+	}
+
 	let q = '';
 	if (o.q !== undefined) {
 		if (typeof o.q !== 'string' || !/^[0-9a-f]{0,64}$/.test(o.q)) throw new ShareError('Ungültiger Datenstand im Link.');
@@ -361,7 +397,9 @@ export function expand(o: unknown, pixelM: number, maxKm2 = MAX_AREA_KM2): Share
 		turbines,
 		wind,
 		quelle_sha256: q,
-		stage: o.g === 'w' && selectedPoints.length ? 'wind' : 'area'
+		stage: o.g === 'w' && selectedPoints.length ? 'wind' : 'area',
+		variants,
+		activeVariant
 	};
 }
 

@@ -159,4 +159,48 @@ describe('share', () => {
 		const code = '1.' + btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 		await expect(decodeShare(code, 25)).rejects.toThrow(/zu groß/);
 	});
+
+	it('Varianten (seit 12/2026): Namen, Anlagen und aktive Variante kommen durch, Kennzahlen neu', async () => {
+		const s = sample();
+		const t = (x: number, y: number) => ({ id: `t${x}`, x, y, locked: false });
+		s.variants = [
+			{ id: 'va', name: 'A', source: 'optimierer', created: '', turbines: [t(629000, 467000), t(629800, 467100)], settings: 'Starts + Abkühlen · 8 s', metrics: { n: 2, netGWh: 50, lossPct: 3, surplus: 1, coverage: 1.1, noiseS: 38, noiseH: null } },
+			{ id: 'vb', name: 'Mein Plan', source: 'hand', created: '', turbines: [t(630000, 466900)], settings: 'Handbelegung', metrics: null }
+		];
+		s.activeVariant = 'vb';
+		const d = await decodeShare(await encodeShare(s), 25);
+		expect(d.variants!.map((v) => [v.name, v.source, v.turbines.length, v.settings, v.metrics])).toEqual([
+			['A', 'optimierer', 2, 'Starts + Abkühlen · 8 s', null],
+			['Mein Plan', 'hand', 1, 'Handbelegung', null]
+		]);
+		expect(d.variants!.find((v) => v.id === d.activeVariant)!.name).toBe('Mein Plan');
+		// ohne Anlagen im Link auch keine Varianten
+		expect((await decodeShare(await encodeShare(s, false), 25)).variants).toEqual([]);
+	});
+
+	it('alte Links: minMarginal wird ignoriert, keine Varianten, neue Felder mit Vorgaben', () => {
+		const o = compact(sample());
+		(o.w as Record<string, unknown>).minMarginal = 0.8;
+		const d = expand(o, 25);
+		expect('minMarginal' in d.wind).toBe(false);
+		expect(d.variants).toEqual([]);
+		expect(d.wind.edgeMarginM).toBe(0);
+		expect(d.wind.laermGrenze).toEqual({ siedlungAn: false, siedlung: 40, higAn: false, hig: 45 });
+		expect(d.wind.superposition).toBe('quadratisch');
+	});
+
+	it('Lärmgrenzen und Randabstand im Link; fremde Werte werden abgewiesen', async () => {
+		const s = sample();
+		s.wind.edgeMarginM = 150;
+		s.wind.laermGrenze = { siedlungAn: true, siedlung: 38, higAn: false, hig: 45 };
+		const d = await decodeShare(await encodeShare(s), 25);
+		expect(d.wind.edgeMarginM).toBe(150);
+		expect(d.wind.laermGrenze).toEqual(s.wind.laermGrenze);
+		const o = compact(s);
+		(o.w as Record<string, unknown>).laermGrenze = { siedlungAn: 'ja' };
+		expect(() => expand(o, 25)).toThrow(ShareError);
+		const o2 = compact(s);
+		o2.vv = [['A', 'x', []]];
+		expect(() => expand(o2, 25)).toThrow(ShareError);
+	});
 });

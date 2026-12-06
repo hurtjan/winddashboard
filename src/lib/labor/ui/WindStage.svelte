@@ -25,6 +25,8 @@
 	import { fmtLen, type XY } from '../core/measure';
 	import { zoneText } from './zoneText';
 	import { tapAction } from './tapAction';
+	import { makeVariant, metricsOf, sameTurbines, settingsShort } from './variants';
+	import type { OptimizeProgress, Variant, WindSettings as WindSettingsT } from '../wind/types';
 
 	let { st, map, client, meta, onBack }: { st: LaborState; map: MlMap; client: LaborClient; meta: LaborMeta; onBack: () => void } =
 		$props();
@@ -59,7 +61,7 @@
 	/** Schmal: Reiter und Höhe des Sheets, Windrose auf der Karte zugeklappt, Kartenauswahl-Details */
 	let wTab = $state('anlagen');
 	/** Desktop: Reiter der rechten Leiste (Ergebnis, Lärm, Schatten) */
-	let rTab = $state<'ergebnis' | 'laerm' | 'schatten'>('ergebnis');
+	let rTab = $state<'ergebnis' | 'varianten' | 'laerm' | 'schatten'>('ergebnis');
 	/** Offener Lärm-/Schatten-Reiter (Ebene nur dann sichtbar) */
 	const impactTab = $derived.by(() => {
 		const t = device.narrow ? wTab : wRight ? rTab : '';
@@ -292,7 +294,10 @@
 				if (m.progress.log) optLog = [...optLog, m.progress.log].slice(-8);
 				st.turbines = [...st.turbines.filter((t) => t.locked), ...m.progress.turbines.filter((t) => !t.locked)];
 				onEval(m.progress.evaluation);
-				if (m.progress.done) optimizing = false;
+				if (m.progress.done) {
+					optimizing = false;
+					onOptimizeDone(m.progress);
+				}
 			}
 		});
 		const r = await client.request(
@@ -1047,7 +1052,8 @@
 		optPhase = step === 'abkuehlen' ? 'Abkühlen …' : 'Start …';
 		checkpoint2(); // ein Schritt je Optimierung
 		st.wind.seed = (st.wind.seed % 100000) + 1;
-		client.send({ type: 'wind-optimize', turbines: $state.snapshot(st.turbines), settings: $state.snapshot(st.wind), budgetMs: budget, step });
+		runInfo = { step, budgetMs: budget, method: methodLabel(st.wind.method) };
+		client.send({ type: 'wind-optimize', turbines: $state.snapshot(st.turbines), settings: $state.snapshot(st.wind), budgetMs: budget, step, alts: altRun && step !== 'abkuehlen' ? 3 : 1 });
 	}
 	const METHODS: [string, string][] = [
 		['starts_abkuehlen', 'Starts + Abkühlen'],
@@ -1055,7 +1061,78 @@
 		['gierig', 'gierig (ein Raster)'],
 		['zufall', 'Zufall (Grundlinie)']
 	];
+	// --- Varianten ----------------------------------------------------------
+	/** Ein Lauf liefert die besten 3 deutlich verschiedenen Lösungen */
+	let altRun = $state(false);
+	/** Art des laufenden Auftrags (für die Kurzform der Einstellungen) */
+	let runInfo: { step: string; budgetMs: number; method: string } | null = null;
+	const methodLabel = (k: string | undefined) => METHODS.find(([m]) => m === (k ?? 'starts_abkuehlen'))?.[1] ?? '';
+	function addVariant(turbines: Turbine[], source: Variant['source'], settings: string, e: Evaluation | null, activate = true): Variant {
+		const v = makeVariant(st.variants, turbines, source, settings, e ? metricsOf(e) : null);
+		st.variants = [...st.variants, v];
+		if (activate) st.activeVariant = v.id;
+		return v;
+	}
+	function onOptimizeDone(p: OptimizeProgress) {
+		const r = runInfo;
+		runInfo = null;
+		if (!r) return;
+		const set = settingsShort($state.snapshot(st.wind) as WindSettingsT, { budgetMs: r.budgetMs, method: r.step === 'start' ? 'Startbelegung' : r.step === 'abkuehlen' ? 'weiter abgekühlt' : r.method });
+		const all = [...st.turbines.filter((t) => t.locked), ...p.turbines.filter((t) => !t.locked)];
+		addVariant(all, 'optimierer', set, p.evaluation);
+		(p.alternatives ?? []).forEach((a, i) => addVariant([...st.turbines.filter((t) => t.locked), ...a.turbines.filter((t) => !t.locked)], 'optimierer', `${set} · Alternative ${i + 2}`, a.evaluation, false));
+	}
+	function saveHand() {
+		if (!ev) return;
+		const cur = st.variants.find((v) => sameTurbines(v.turbines, st.turbines));
+		if (cur) return flash(`Diese Belegung ist schon als Variante ${cur.name} gespeichert`);
+		const v = addVariant($state.snapshot(st.turbines) as Turbine[], 'hand', settingsShort($state.snapshot(st.wind) as WindSettingsT, { method: 'Handbelegung' }), ev);
+		flash(`Gespeichert als Variante ${v.name}`);
+	}
+	function loadVariant(v: Variant) {
+		if (optimizing) return;
+		checkpoint2();
+		st.turbines = v.turbines.map((t) => ({ ...t }));
+		st.activeVariant = v.id;
+		selectedId = null;
+		drawTurbines();
+		evaluate();
+	}
+	function removeVariant(v: Variant) {
+		st.variants = st.variants.filter((x) => x.id !== v.id);
+		if (st.activeVariant === v.id) st.activeVariant = null;
+	}
+	function renameVariant(v: Variant, name: string) {
+		const n = name.trim().slice(0, 40);
+		if (!n) return;
+		st.variants = st.variants.map((x) => (x.id === v.id ? { ...x, name: n } : x));
+	}
+	/** Varianten ohne Kennzahlen (aus einem Link) nachrechnen */
+	let metricsBusy = false;
+	async function fillMetrics() {
+		if (metricsBusy || !ready) return;
+		metricsBusy = true;
+		try {
+			for (const v of st.variants) {
+				if (v.metrics) continue;
+				const r = await client.request({ type: 'wind-eval', turbines: v.turbines.map((t) => ({ ...t })), settings: $state.snapshot(st.wind) }, 'wind-eval');
+				st.variants = st.variants.map((x) => (x.id === v.id ? { ...x, metrics: metricsOf(r.eval) } : x));
+			}
+		} finally {
+			metricsBusy = false;
+		}
+	}
+	$effect(() => {
+		if (info && st.variants.some((v) => !v.metrics)) fillMetrics();
+	});
+	/** Aktive Variante seit dem Laden von Hand geändert? */
+	const activeChanged = $derived.by(() => {
+		const a = st.variants.find((v) => v.id === st.activeVariant);
+		return a ? !sameTurbines(a.turbines, st.turbines) : false;
+	});
+
 	function stop() {
+		runInfo = null;
 		client.send({ type: 'cancel' });
 		optimizing = false;
 		optPhase = 'gestoppt';
@@ -1629,6 +1706,48 @@
 	{/if}
 {/snippet}
 
+{#snippet secVarianten()}
+	<section class="vars">
+		<h3>Varianten</h3>
+		{#if st.variants.length}
+			<div class="vtbl">
+				<table>
+					<thead>
+						<tr>
+							<th>Name</th><th title="Anlagen">n</th><th title="Jahresertrag netto">GWh</th><th title="Überschuss in Anlagen-Äquivalenten (Kostendeckung)">Übersch.</th><th title="Nachlaufverlust">Verl.</th><th title="höchster Lärm an Siedlung, dB(A)">Siedl.</th><th title="höchster Lärm an Häusern im Grünen, dB(A)">HiG</th><th>Einstellungen</th><th></th>
+						</tr>
+					</thead>
+					<tbody>
+						{#each st.variants as v (v.id)}
+							{@const m = v.metrics}
+							<tr class:act={v.id === st.activeVariant} onclick={() => loadVariant(v)} title="Variante {v.name} auf die Karte laden">
+								<td>
+									<input class="vname" value={v.name} aria-label="Name der Variante" onclick={(e) => e.stopPropagation()} onchange={(e) => renameVariant(v, (e.currentTarget as HTMLInputElement).value)} />{#if v.id === st.activeVariant && activeChanged}<span class="chg" title="seit dem Laden geändert">*</span>{/if}
+								</td>
+								<td>{m ? m.n : '…'}</td>
+								<td>{m ? fmt(m.netGWh, 0) : ''}</td>
+								<td>{m?.surplus != null ? fmt(m.surplus, 1) : '–'}{#if m?.coverage != null}<small> ({fmt(m.coverage, 2)})</small>{/if}</td>
+								<td>{m ? `${fmt(m.lossPct, 1)} %` : ''}</td>
+								<td>{m?.noiseS != null ? fmt(m.noiseS, 1) : '–'}</td>
+								<td>{m?.noiseH != null ? fmt(m.noiseH, 1) : '–'}</td>
+								<td class="vset">{v.source === 'hand' ? '✋ ' : v.source === 'muster' ? '▦ ' : ''}{v.settings}</td>
+								<td><button class="ib" title="Variante löschen" aria-label="Variante {v.name} löschen" onclick={(e) => (e.stopPropagation(), removeVariant(v))}>✕</button></td>
+							</tr>
+						{/each}
+					</tbody>
+				</table>
+			</div>
+			<p class="small muted">Klick auf eine Zeile lädt die Variante auf die Karte; Name anklicken zum Umbenennen. Überschuss in Anlagen-Äquivalenten, in Klammern die Kostendeckung.</p>
+		{:else}
+			<p class="small muted">Jeder Optimierungslauf wird hier als Variante (A, B, C …) gespeichert; die Handbelegung auf Wunsch.</p>
+		{/if}
+		<div class="btns small">
+			<button onclick={saveHand} disabled={!ev || optimizing}>＋ aktuelle Belegung speichern</button>
+		</div>
+		<label class="chk"><input type="checkbox" bind:checked={altRun} disabled={optimizing} /> Optimieren liefert die besten 3 verschiedenen Lösungen</label>
+	</section>
+{/snippet}
+
 {#snippet secSumme()}
 	{#if ev}
 	<section>
@@ -1733,6 +1852,7 @@
 			{#if info}<ShadowPanel {map} {client} turbines={st.turbines} existing={impactExisting} shadow={st.wind.shadow} onChange={(v) => (st.wind.shadow = v)} paused={optimizing} />{/if}
 		{:else if ev}
 			{@render secSumme()}
+			{@render secVarianten()}
 			{@render secTabelle()}
 		{/if}
 	</Sheet>
@@ -1760,14 +1880,16 @@
 
 	{#if ev}
 		{#if wRight}
-			<aside class="right">
+			<aside class="right" class:wide={rTab === 'varianten'}>
 				<button class="fold rfold" onclick={() => (wRight = false)} title="Leiste einklappen" aria-label="Ergebnis einklappen">›</button>
 				<div class="rtabs" role="tablist" aria-label="Rechte Leiste">
-					{#each [['ergebnis', 'Ergebnis'], ['laerm', 'Lärm'], ['schatten', 'Schatten']] as [k, l] (k)}
+					{#each [['ergebnis', 'Ergebnis'], ['varianten', 'Varianten'], ['laerm', 'Lärm'], ['schatten', 'Schatten']] as [k, l] (k)}
 						<button role="tab" aria-selected={rTab === k} class:on={rTab === k} onclick={() => (rTab = k as typeof rTab)}>{l}</button>
 					{/each}
 				</div>
-				{#if rTab === 'laerm'}
+				{#if rTab === 'varianten'}
+					{@render secVarianten()}
+				{:else if rTab === 'laerm'}
 					<NoisePanel {map} {client} turbines={st.turbines} existing={impactExisting} noise={st.wind.noise} onChange={(n) => (st.wind.noise = n)} paused={optimizing} />
 				{:else if rTab === 'schatten'}
 					<ShadowPanel {map} {client} turbines={st.turbines} existing={impactExisting} shadow={st.wind.shadow} onChange={(v) => (st.wind.shadow = v)} paused={optimizing} />
@@ -1888,6 +2010,56 @@
 {/if}
 
 <style>
+	.vtbl {
+		overflow-x: auto;
+	}
+	/* Vergleichstabelle braucht Breite: rechte Leiste breiter, solange der Reiter offen ist */
+	:global(.body aside.right.wide) {
+		width: min(680px, calc(100vw - 420px)) !important;
+	}
+	.vars table {
+		border-collapse: collapse;
+		font-size: 11px;
+		white-space: nowrap;
+	}
+	.vars th,
+	.vars td {
+		padding: 0.15rem 0.3rem;
+		text-align: right;
+		border-bottom: 1px solid #eef2f7;
+	}
+	.vars th:first-child,
+	.vars td:first-child,
+	.vars td.vset {
+		text-align: left;
+	}
+	.vars td.vset {
+		white-space: normal;
+		min-width: 11rem;
+		color: #64748b;
+	}
+	.vars tbody tr {
+		cursor: pointer;
+	}
+	.vars tr.act td {
+		background: #eef2ff;
+		font-weight: 600;
+	}
+	.vname {
+		width: 6.5rem;
+		border: 1px solid transparent;
+		background: transparent;
+		font: inherit;
+		padding: 0 0.15rem;
+	}
+	.vname:hover,
+	.vname:focus {
+		border-color: #cbd5e1;
+		background: #fff;
+	}
+	.chg {
+		color: #b45309;
+	}
 	.lgrenze {
 		margin: 0.5rem 0;
 		padding: 0.4rem 0.5rem;

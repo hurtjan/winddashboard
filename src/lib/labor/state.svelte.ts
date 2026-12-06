@@ -5,7 +5,7 @@
  */
 import type { CellRect } from './core/grid';
 import type { Edit, FamilyKey, Params } from './core/model';
-import { DEFAULT_NOISE, DEFAULT_NOISE_LIMIT, DEFAULT_SHADOW, type Turbine, type WindSettings } from './wind/types';
+import { DEFAULT_NOISE, DEFAULT_NOISE_LIMIT, DEFAULT_SHADOW, type Turbine, type Variant, type WindSettings } from './wind/types';
 
 export type Stage = 'select' | 'area' | 'wind';
 
@@ -78,6 +78,9 @@ export interface Scenario {
 	quelle_sha256: string;
 	/** Stufe beim Speichern (fehlt in alten Dateien = Flächenlabor) */
 	stage?: 'area' | 'wind';
+	/** Gespeicherte Varianten und die aktive (seit 12/2026; fehlen in alten Dateien) */
+	variants?: Variant[];
+	activeVariant?: string | null;
 }
 
 export class LaborState {
@@ -88,6 +91,9 @@ export class LaborState {
 	selected = $state<number[]>([]);
 	turbines = $state<Turbine[]>([]);
 	wind = $state<WindSettings>(defaultWindSettings());
+	/** Varianten des Windradlabors (Optimierungsläufe, Muster, Handbelegungen) */
+	variants = $state<Variant[]>([]);
+	activeVariant = $state<string | null>(null);
 	private undoStack: Snapshot[] = [];
 	private redoStack: Snapshot[] = [];
 	canUndo = $state(false);

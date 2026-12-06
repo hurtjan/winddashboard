@@ -280,6 +280,8 @@ export interface OptimizeProgress {
 	spread: [number, number] | null;
 	/** Abschluss einer Phase: eine Zeile fürs Protokoll */
 	log?: string;
+	/** Nur im letzten Fortschritt, wenn mehrere Lösungen verlangt: weitere, deutlich andere Lösungen (schlechter als die beste) */
+	alternatives?: { turbines: Turbine[]; evaluation: Evaluation }[];
 }
 
 export interface WindInfo {
@@ -304,6 +306,32 @@ export interface ZoneInfo {
 	hasBit: boolean;
 	/** Umrisse der zugeschnittenen Fläche (EPSG:31287) */
 	polys?: [number, number][][][];
+}
+
+/** Kennzahlen einer Variante (zum Zeitpunkt des Speicherns) */
+export interface VariantMetrics {
+	n: number;
+	netGWh: number;
+	lossPct: number;
+	surplus: number | null;
+	coverage: number | null;
+	noiseS: number | null;
+	noiseH: number | null;
+}
+
+/** Gespeicherte Belegung (Optimierungslauf, Muster oder Handbelegung) */
+export interface Variant {
+	id: string;
+	/** A, B, C … (umbenennbar) */
+	name: string;
+	source: 'optimierer' | 'muster' | 'hand';
+	created: string;
+	/** eigene Anlagen (ohne Bestand) */
+	turbines: Turbine[];
+	/** Einstellungen in Kurzform */
+	settings: string;
+	/** fehlt nach dem Öffnen eines Links: wird neu gerechnet */
+	metrics: VariantMetrics | null;
 }
 
 /** Schlüssel einer Bestandsanlage: auf Meter gerundete Koordinaten (EPSG:31287). */

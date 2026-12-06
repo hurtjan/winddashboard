@@ -192,7 +192,7 @@ self.onmessage = async (ev: MessageEvent<Request>) => {
 					aborted: () => job < latestJob,
 					tick,
 					progress: (p) => post({ type: 'wind-progress', job, progress: p })
-				}, msg.step ?? 'alles');
+				}, msg.step ?? 'alles', msg.alts ?? 1);
 				break;
 			}
 			case 'wind-layer': {

@@ -99,3 +99,23 @@ describe('Mindestabstand zum Flächenrand', () => {
 		expect(wm.evaluate([{ id: 'a', x, y, locked: true }], { ...s, edgeMarginM: 0 }).turbines[0].valid).toBe(true);
 	}, 30000);
 });
+
+describe('Mehrere Lösungen in einem Lauf', () => {
+	it('liefert bis zu zwei deutlich andere Alternativen, schlechter oder gleich der besten', async () => {
+		const wm = WindModel.forTest(area, SH.klein_5x20_150ha, 7.8, 2.0, 200, ROSE);
+		let last: OptimizeProgress | null = null;
+		await wm.optimize([], BASE, 2500, { aborted: () => false, tick: async () => {}, progress: (p) => (last = p) }, 'alles', 3);
+		const p = last!;
+		expect(p.done).toBe(true);
+		const alts = p.alternatives!;
+		expect(alts.length).toBeGreaterThanOrEqual(1);
+		const sur = (e: OptimizeProgress['evaluation']) => e.economy!.surplus;
+		for (const a of alts) {
+			expect(sur(a.evaluation)).toBeLessThanOrEqual(sur(p.evaluation) + 1e-6);
+			for (const t of a.evaluation.turbines) expect(t.valid).toBe(true);
+			// deutlich anders: höchstens 60 % der Anlagen mit Gegenstück näher als 1 D
+			const same = a.turbines.filter((t) => p.turbines.some((u) => Math.hypot(t.x - u.x, t.y - u.y) < 175)).length;
+			expect(same / Math.max(a.turbines.length, p.turbines.length)).toBeLessThanOrEqual(0.6);
+		}
+	}, 30000);
+});

@@ -1379,7 +1379,9 @@ export class WindModel {
 		budgetMs: number,
 		h: { aborted: () => boolean; tick: () => Promise<void>; progress: (p: OptimizeProgress) => void },
 		/** alles = ganzes Verfahren; start = nur Startbelegung; abkuehlen = von der jetzigen Anordnung aus abkühlen */
-		step: OptimizeStep = 'alles'
+		step: OptimizeStep = 'alles',
+		/** Zahl der Lösungen (1–3): weitere, deutlich andere als Alternativen im letzten Fortschritt */
+		alts = 1
 	) {
 		const t0 = performance.now();
 		const dirs = this.dirs(s);
@@ -1387,7 +1389,7 @@ export class WindModel {
 		const fixed = this.withExisting(start.filter((t) => t.locked || t.existing), s);
 		this.startNoiseRun(s, fixed);
 		try {
-			await this.optimizeRun(start, s, budgetMs, h, step, t0, dirs, rng, fixed);
+			await this.optimizeRun(start, s, budgetMs, h, step, t0, dirs, rng, fixed, alts);
 		} finally {
 			this.noiseRun = null;
 		}
@@ -1402,10 +1404,30 @@ export class WindModel {
 		t0: number,
 		dirs: Dirs,
 		rng: () => number,
-		fixed: Turbine[]
+		fixed: Turbine[],
+		alts: number
 	) {
 		const cand = this.candidates(s);
 		const w = this.area.w;
+		/** Startbelegungen für Alternativen (beste zuerst) */
+		const pool: { L: Layout; obj: number }[] = [];
+		const keep = (L: Layout, obj: number) => {
+			if (alts <= 1) return;
+			pool.push({ L, obj });
+			if (pool.length > 16) {
+				pool.sort((a, b) => b.obj - a.obj);
+				pool.length = 16;
+			}
+		};
+		/** Zwei Lösungen deutlich verschieden: höchstens 60 % der freien Anlagen haben ein Gegenstück näher als 1 D */
+		const distinct = (A: Layout, Bl: Layout) => {
+			const fa = A.t.filter((t) => !t.existing && !t.locked);
+			const fb = Bl.t.filter((t) => !t.existing && !t.locked);
+			if (!fa.length || !fb.length) return fa.length !== fb.length;
+			let same = 0;
+			for (const a of fa) if (fb.some((b) => Math.hypot(a.x - b.x, a.y - b.y) < D)) same++;
+			return same / Math.max(fa.length, fb.length) <= 0.6;
+		};
 		const candXY = (k: number): [number, number] => {
 			const i = cand[k];
 			// innerhalb der 25-m-Zelle zufällig verschieben; zulässig ist die
@@ -1419,9 +1441,10 @@ export class WindModel {
 		};
 		let idCounter = 0;
 		const newId = () => `o${Date.now().toString(36)}${(idCounter++).toString(36)}`;
-		const report = (L: Layout, phase: string, done: boolean, spread: [number, number] | null, log?: string) =>
+		const report = (L: Layout, phase: string, done: boolean, spread: [number, number] | null, log?: string, alternatives?: OptimizeProgress['alternatives']) =>
 			h.progress({
 				log,
+				alternatives,
 				turbines: L.t.filter((t) => !t.existing).map((t) => ({ ...t })),
 				evaluation: this.summarize(L, s, done),
 				phase,
@@ -1579,6 +1602,7 @@ export class WindModel {
 					const obj = this.objective(L, s);
 					results.push(obj);
 					nets.push(this.ownNet(L));
+					keep(L, obj);
 					if (obj > bestObj) {
 						bestObj = obj;
 						bestL = L;
@@ -1608,6 +1632,7 @@ export class WindModel {
 				const obj = this.objective(L, s);
 				results.push(obj);
 				nets.push(this.ownNet(L));
+				keep(L, obj);
 				if (obj > bestObj) {
 					bestObj = obj;
 					bestL = L;
@@ -1629,130 +1654,164 @@ export class WindModel {
 		// Spätere Anlagen drücken den Ertrag früherer: Startbelegung schon hier prüfen
 		const startFinal = finish(bestL!.t); // eigene Kopie: das Abkühlen ändert bestL
 		if (!doAnneal) {
-			report(startFinal, 'fertig', true, spread);
+			const alt: Layout[] = [];
+			for (const p of pool.sort((a, b) => b.obj - a.obj)) {
+				if (alt.length >= Math.min(2, alts - 1)) break;
+				const F = finish(p.L.t);
+				if (distinct(F, startFinal) && alt.every((q) => distinct(F, q))) alt.push(F);
+			}
+			const alternatives = alt.map((A) => ({ turbines: A.t.filter((t) => !t.existing).map((t) => ({ ...t })), evaluation: this.summarize(A, s, true) }));
+			report(startFinal, 'fertig', true, spread, undefined, alts > 1 ? alternatives : undefined);
 			return;
 		}
 
-		// 2./3. Lokale Suche mit simuliertem Abkühlen
-		const L = bestL!;
-		let cur = bestObj;
-		let best = cur;
-		let bestPos = L.t.map((t) => ({ ...t }));
-		const T0 = Math.max(1e-6, Math.abs(cur) * (s.objective === 'kostendeckung' ? 0.01 : 0.002));
-		const saStart = performance.now();
-		const saBudget = budgetMs - (saStart - t0);
-		const objStart = this.objective(startFinal, s);
-		const covStart = this.coverageOf(startFinal, s);
-		let lastReport = saStart;
-		let iter = 0;
-		const freeIdx = () => {
-			const r: number[] = [];
-			for (let i = 0; i < L.n; i++) if (!L.t[i].existing && !L.t[i].locked) r.push(i);
-			return r;
-		};
-		while (performance.now() - t0 < budgetMs) {
-			iter++;
-			const frac = Math.min(1, (performance.now() - saStart) / Math.max(1, saBudget));
-			const T = T0 * Math.pow(1e-3, frac);
-			const free = freeIdx();
-			const r = rng();
-			let undo: (() => void) | null = null;
-			if (free.length && r < 0.6) {
-				// verschieben
-				const i = free[Math.floor(rng() * free.length)];
-				const t = L.t[i];
-				const step = D * (0.15 + 1.5 * (1 - frac));
-				const nx = t.x + gauss(rng) * step;
-				const ny = t.y + gauss(rng) * step;
-				if (this.siteReason(nx, ny, s, true) || !fits(L, nx, ny, i)) continue;
-				const ox = t.x, oy = t.y;
-				L.move(i, nx, ny);
-				if (!L.noiseOk()) {
-					L.move(i, ox, oy);
-					continue;
-				}
-				undo = () => L.move(i, ox, oy);
-			} else if (free.length && r < 0.72) {
-				// springen (= tauschen gegen einen neuen Standort)
-				const i = free[Math.floor(rng() * free.length)];
-				const [nx, ny] = candXY(Math.floor(rng() * cand.length));
-				if (!fits(L, nx, ny, i)) continue;
-				const old = L.t[i];
-				L.remove(i);
-				const k = L.add({ ...old, x: nx, y: ny });
-				if (!L.noiseOk()) {
-					L.remove(k);
-					L.insertAt(i, old);
-					continue;
-				}
-				undo = () => {
-					L.remove(k);
-					L.insertAt(i, old);
-				};
-			} else if (r < 0.88) {
-				// hinzufügen
-				const [nx, ny] = candXY(Math.floor(rng() * cand.length));
-				if (!fits(L, nx, ny)) continue;
-				const i = L.add({ id: newId(), x: nx, y: ny, locked: false });
-				if (!L.noiseOk()) {
+		// 2./3. Lokale Suche mit simuliertem Abkühlen (bis endAt; live: Zwischenstände melden)
+		const anneal = async (L: Layout, endAt: number, live: boolean): Promise<{ bestPos: Turbine[]; iter: number } | null> => {
+			let cur = this.objective(L, s);
+			let best = cur;
+			let bestPos = L.t.map((t) => ({ ...t }));
+			const T0 = Math.max(1e-6, Math.abs(cur) * (s.objective === 'kostendeckung' ? 0.01 : 0.002));
+			const saStart = performance.now();
+			const saBudget = endAt - saStart;
+			let lastReport = saStart;
+			let iter = 0;
+			const freeIdx = () => {
+				const r: number[] = [];
+				for (let i = 0; i < L.n; i++) if (!L.t[i].existing && !L.t[i].locked) r.push(i);
+				return r;
+			};
+			while (performance.now() < endAt) {
+				iter++;
+				const frac = Math.min(1, (performance.now() - saStart) / Math.max(1, saBudget));
+				const T = T0 * Math.pow(1e-3, frac);
+				const free = freeIdx();
+				const r = rng();
+				let undo: (() => void) | null = null;
+				if (free.length && r < 0.6) {
+					// verschieben
+					const i = free[Math.floor(rng() * free.length)];
+					const t = L.t[i];
+					const step = D * (0.15 + 1.5 * (1 - frac));
+					const nx = t.x + gauss(rng) * step;
+					const ny = t.y + gauss(rng) * step;
+					if (this.siteReason(nx, ny, s, true) || !fits(L, nx, ny, i)) continue;
+					const ox = t.x, oy = t.y;
+					L.move(i, nx, ny);
+					if (!L.noiseOk()) {
+						L.move(i, ox, oy);
+						continue;
+					}
+					undo = () => L.move(i, ox, oy);
+				} else if (free.length && r < 0.72) {
+					// springen (= tauschen gegen einen neuen Standort)
+					const i = free[Math.floor(rng() * free.length)];
+					const [nx, ny] = candXY(Math.floor(rng() * cand.length));
+					if (!fits(L, nx, ny, i)) continue;
+					const old = L.t[i];
 					L.remove(i);
-					continue;
-				}
-				undo = () => L.remove(i);
-			} else if (free.length) {
-				// entfernen
-				const i = free[Math.floor(rng() * free.length)];
-				const t = L.t[i];
-				L.remove(i);
-				undo = () => L.insertAt(i, t);
-			} else continue;
-			const o = this.objective(L, s);
-			if (o >= cur || rng() < Math.exp((o - cur) / T)) {
-				cur = o;
-				if (o > best) {
-					best = o;
-					bestPos = L.t.map((t) => ({ ...t }));
-				}
-			} else undo!();
-			// gelegentliche Störung: Gruppe entfernen und gierig neu füllen
-			if (iter % 400 === 0 && free.length > 3 && frac < 0.7) {
-				const k = 1 + Math.floor(rng() * Math.min(4, free.length / 3));
-				for (let q = 0; q < k; q++) {
-					const fr = freeIdx();
-					if (!fr.length) break;
-					L.remove(fr[Math.floor(rng() * fr.length)]);
-				}
-				for (let q = 0; q < 40; q++) {
+					const k = L.add({ ...old, x: nx, y: ny });
+					if (!L.noiseOk()) {
+						L.remove(k);
+						L.insertAt(i, old);
+						continue;
+					}
+					undo = () => {
+						L.remove(k);
+						L.insertAt(i, old);
+					};
+				} else if (r < 0.88) {
+					// hinzufügen
 					const [nx, ny] = candXY(Math.floor(rng() * cand.length));
 					if (!fits(L, nx, ny)) continue;
-					const before = this.objective(L, s);
 					const i = L.add({ id: newId(), x: nx, y: ny, locked: false });
-					if (!L.noiseOk() || this.objective(L, s) < before) L.remove(i);
+					if (!L.noiseOk()) {
+						L.remove(i);
+						continue;
+					}
+					undo = () => L.remove(i);
+				} else if (free.length) {
+					// entfernen
+					const i = free[Math.floor(rng() * free.length)];
+					const t = L.t[i];
+					L.remove(i);
+					undo = () => L.insertAt(i, t);
+				} else continue;
+				const o = this.objective(L, s);
+				if (o >= cur || rng() < Math.exp((o - cur) / T)) {
+					cur = o;
+					if (o > best) {
+						best = o;
+						bestPos = L.t.map((t) => ({ ...t }));
+					}
+				} else undo!();
+				// gelegentliche Störung: Gruppe entfernen und gierig neu füllen
+				if (iter % 400 === 0 && free.length > 3 && frac < 0.7) {
+					const k = 1 + Math.floor(rng() * Math.min(4, free.length / 3));
+					for (let q = 0; q < k; q++) {
+						const fr = freeIdx();
+						if (!fr.length) break;
+						L.remove(fr[Math.floor(rng() * fr.length)]);
+					}
+					for (let q = 0; q < 40; q++) {
+						const [nx, ny] = candXY(Math.floor(rng() * cand.length));
+						if (!fits(L, nx, ny)) continue;
+						const before = this.objective(L, s);
+						const i = L.add({ id: newId(), x: nx, y: ny, locked: false });
+						if (!L.noiseOk() || this.objective(L, s) < before) L.remove(i);
+					}
+					cur = this.objective(L, s);
+					if (cur > best) {
+						best = cur;
+						bestPos = L.t.map((t) => ({ ...t }));
+					}
 				}
-				cur = this.objective(L, s);
-				if (cur > best) {
-					best = cur;
-					bestPos = L.t.map((t) => ({ ...t }));
+				if (iter % 25 === 0) {
+					if (L.drift() > 2000) L.rebuild();
+					const now = performance.now();
+					if (live && now - lastReport > 350) {
+						lastReport = now;
+						const B = this.newLayout(s);
+						for (const t of bestPos) B.add(t);
+						report(B, 'Suche', false, spread);
+					}
+					await h.tick();
+					if (h.aborted()) return null;
 				}
 			}
-			if (iter % 25 === 0) {
-				if (L.drift() > 2000) L.rebuild();
-				const now = performance.now();
-				if (now - lastReport > 350) {
-					lastReport = now;
-					const B = this.newLayout(s);
-					for (const t of bestPos) B.add(t);
-					report(B, 'Suche', false, spread);
-				}
-				await h.tick();
-				if (h.aborted()) return;
-			}
-		}
+			return { bestPos, iter };
+		};
+		const saStart = performance.now();
+		const objStart = this.objective(startFinal, s);
+		const covStart = this.coverageOf(startFinal, s);
+		const nAlt = Math.max(0, Math.min(2, alts - 1));
+		// mit Alternativen: 60 % der Restzeit für die beste Lösung, der Rest zu gleichen Teilen
+		const mainEnd = nAlt ? saStart + (t0 + budgetMs - saStart) * 0.6 : t0 + budgetMs;
+		const ar = await anneal(bestL!, mainEnd, true);
+		if (!ar) return;
+		const { bestPos, iter } = ar;
 		// Beste Anordnung des Abkühlens nach der Abschlussprüfung; fällt sie hinter
 		// die (ebenso geprüfte) Ausgangsanordnung zurück, bleibt diese
 		let B = finish(bestPos);
 		if (this.objective(B, s) < this.objective(startFinal, s)) B = startFinal;
 		const secs = Math.round((performance.now() - saStart) / 1000);
+		// Alternativen: die besten deutlich anderen Startbelegungen, kurz abgekühlt
+		const altOut: Layout[] = [];
+		if (nAlt) {
+			const per = (t0 + budgetMs - performance.now()) / nAlt;
+			for (const p of pool.sort((a, b) => b.obj - a.obj)) {
+				if (altOut.length >= nAlt) break;
+				if (!distinct(p.L, B) || altOut.some((q) => !distinct(p.L, q))) continue;
+				const A = finish(p.L.t);
+				const r = await anneal(A, performance.now() + per, false);
+				if (!r) return;
+				const F = finish(r.bestPos);
+				if (distinct(F, B) && altOut.every((q) => distinct(F, q))) altOut.push(F);
+			}
+		}
+		// ist eine Alternative besser als die beste (kurze Rechenzeit), tauschen: die beste kommt zuerst
+		altOut.sort((a, b) => this.objective(b, s) - this.objective(a, s));
+		if (altOut.length && this.objective(altOut[0], s) > this.objective(B, s)) [B, altOut[0]] = [altOut[0], B];
+		const alternatives = altOut.map((A) => ({ turbines: A.t.filter((t) => !t.existing).map((t) => ({ ...t })), evaluation: this.summarize(A, s, true) }));
 		const covEnd = this.coverageOf(B, s);
 		const gain =
 			covStart && covEnd ? covEnd / covStart - 1 : objStart > 0 ? this.objective(B, s) / objStart - 1 : 0;
@@ -1762,7 +1821,8 @@ export class WindModel {
 			`fertig (${startNo ? `${startNo} Starts, ` : ''}${iter} Schritte)`,
 			true,
 			spread,
-			this.logLine(`Abkühlen ${secs} s (${iter.toLocaleString('de-AT')} Schritte)`, B, s) + ` (${pct})`
+			this.logLine(`Abkühlen ${secs} s (${iter.toLocaleString('de-AT')} Schritte)`, B, s) + ` (${pct})`,
+			alternatives
 		);
 	}
 }

@@ -117,3 +117,31 @@ Budget bis auf die Schlussprüfung). Im Browser (Parndorf, 64 km², Budget
 8 s): 10,9 s mit Grenzen gegen 11,0 s ohne; im Abkühlen 3.287 statt 4.175
 Schritte. Ergebnis dort: 18 statt 19 Anlagen, Siedlung 40,0 statt
 41,1 dB(A), Überschuss 12,8 statt 13,9.
+
+## Varianten
+
+Jeder fertige Optimierungslauf (auch „nur Startbelegung“ und „weiter
+abkühlen“) wird als Variante gespeichert (A, B, C …; Name in der Tabelle
+anklickbar und änderbar, ✕ löscht). „＋ aktuelle Belegung speichern“
+speichert die Handbelegung (doppelte Belegungen werden erkannt). Reiter
+„Varianten“ (rechte Leiste, breiter; am Handy im Reiter „Ergebnis“):
+Vergleichstabelle mit Anzahl, Jahresertrag netto, Überschuss (Kostendeckung),
+Nachlaufverlust, höchstem Lärm an Siedlung/HiG und den Einstellungen in
+Kurzform (Verfahren, Abstandsform, Mindestertrag, Randabstand, Lärmgrenzen,
+Überlagerung, Zonen, Rechenzeit). Klick auf eine Zeile lädt die Variante auf
+die Karte (ein Schritt in ⌘Z); ein „*“ zeigt, dass die aktive Variante
+seither von Hand geändert wurde. Die Kennzahlen gelten für die Einstellungen
+beim Speichern.
+
+„Optimieren liefert die besten 3 verschiedenen Lösungen“: Der Lauf merkt sich
+die besten Startbelegungen; nach dem Abkühlen der besten (60 % der Restzeit)
+werden die besten, die sich deutlich unterscheiden (höchstens 60 % der
+freien Anlagen mit einem Gegenstück näher als 1 D), in der restlichen Zeit
+kurz abgekühlt und als weitere Varianten („Alternative 2/3“) gespeichert.
+Sie sind höchstens so gut wie die beste.
+
+Speichern: Varianten stehen im Szenario (JSON, Felder `variants`,
+`activeVariant`). Der Teilen-Link enthält alle Varianten (Name, Herkunft,
+Anlagen, Kurzform; Kennzahlen rechnet das Labor beim Öffnen neu), solange
+zusammen höchstens 500 Anlagen; sonst nur die aktive. Ältere Links und
+Dateien ohne Varianten öffnen wie bisher.

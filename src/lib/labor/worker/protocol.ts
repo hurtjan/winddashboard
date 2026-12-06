@@ -12,7 +12,8 @@ export type Request =
 	| { type: 'pick-source'; job: number; x: number; y: number }
 	| { type: 'wind-init'; job: number; ids: number[]; windTifUrl: string; rosesUrl: string; osmTurbines: [number, number][]; settings: WindSettings }
 	| { type: 'wind-eval'; job: number; turbines: Turbine[]; settings: WindSettings }
-	| { type: 'wind-optimize'; job: number; turbines: Turbine[]; settings: WindSettings; budgetMs: number; step?: OptimizeStep }
+	/** alts: Zahl der Lösungen (1–3); weitere kommen als `alternatives` im letzten Fortschritt */
+	| { type: 'wind-optimize'; job: number; turbines: Turbine[]; settings: WindSettings; budgetMs: number; step?: OptimizeStep; alts?: number }
 	/** Windkarte (Global Wind Atlas 150 m) als Bild: mittlere Geschwindigkeit oder Bruttovolllaststunden */
 	| { type: 'wind-layer'; job: number; mode: 'ms' | 'flh' }
 	/** Wind an einem Punkt (EPSG:31287) für die Anzeige unter der Maus */
