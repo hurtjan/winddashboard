@@ -15,6 +15,7 @@ import { bandSkala } from './scaled';
 import { DIFF_GAINED, DIFF_LOST, EIGEN_MAP_RGBA, srcRgbaForFamily, rgbaForFamily, rgbaForFest, type RGBA } from '../ui/palette';
 import { fillPolygon, labelComponents, traceComponents, ringsToPolygons, type Ring } from './raster';
 import type { CellRect, LaborMeta } from './grid';
+import type { RxSource } from '../wind/impact/receptors';
 
 export type FamilyKey = 'siedlung' | 'hig' | 'nichtwohn' | 'seilbahn_geb' | 'gebaeude';
 export const FAMILIES: FamilyKey[] = ['siedlung', 'hig', 'nichtwohn', 'seilbahn_geb', 'gebaeude'];
@@ -623,6 +624,33 @@ export class AreaModel {
 		const rings = traceComponents(lab, w, this.h).get(1) ?? [];
 		const polys = ringsToPolygons(rings).map((p) => p.map((ring) => ring.map(([cx, cy]) => this.toXY(cx, cy))));
 		return { cells, polys };
+	}
+
+	/**
+	 * Siedlung und Häuser im Grünen als Empfänger für Lärm/Schatten (Stand der
+	 * letzten Rechnung, also mit Edits). `sig` ändert sich mit den Quellen.
+	 */
+	rxSource(): RxSource {
+		const n = this.w * this.h;
+		const get = (f: FamilyKey) => (f in this.bit ? this.effectiveSource(f) : new Uint8Array(n));
+		const sig = (['siedlung', 'hig'] as FamilyKey[]).map((f) => this.srcCache.get(f)?.sig ?? '').join('|');
+		return { w: this.w, h: this.h, siedlung: get('siedlung'), hig: get('hig'), toXY: (cx, cy) => this.toXY(cx, cy), sig };
+	}
+
+	/** Umrisse von Siedlung und Häusern im Grünen im ganzen Fenster (EPSG:31287). */
+	sourceOutlines(): { siedlung: [number, number][][][]; hig: [number, number][][][] } {
+		const rx = this.rxSource();
+		const trace = (mask: Uint8Array) => {
+			const { labels } = labelComponents(mask, this.w, this.h);
+			const out: [number, number][][][] = [];
+			for (const rings of traceComponents(labels, this.w, this.h).values())
+				for (const p of ringsToPolygons(rings)) out.push(p.map((ring) => ring.map(([cx, cy]) => this.toXY(cx, cy))));
+			return out;
+		};
+		// HiG ohne Zellen, die auch Siedlung sind (Siedlung hat Vorrang)
+		const hig = rx.hig.slice();
+		for (let i = 0; i < hig.length; i++) if (rx.siedlung[i]) hig[i] = 0;
+		return { siedlung: trace(rx.siedlung), hig: trace(hig) };
 	}
 
 	/** Maske der gewählten Restflächen (für Stufe 2). */

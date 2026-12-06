@@ -33,7 +33,7 @@
 
 <section>
 	<h3>Schatten</h3>
-	<ImpactPanel kind="schatten" {map} {client} {turbines} {existing} noise={DEFAULT_NOISE} shadow={s} {paused} {classes} unit={s.anzeige === 'stunden' ? 'h' : 'min'} bind:stats>
+	<ImpactPanel kind="schatten" {map} {client} {turbines} {existing} noise={DEFAULT_NOISE} shadow={s} {paused} {classes} unit={s.anzeige === 'stunden' ? 'h' : 'min'} bind:stats rxView={s.ansicht ?? 'feld'} rxOutline={s.umrisse !== false} onRx={(p) => onChange({ ...s, ...p })}>
 		<div class="btns">
 			<button class:on={s.anzeige === 'stunden'} onclick={() => onChange({ ...s, anzeige: 'stunden' })}>Stunden im Jahr</button>
 			<button class:on={s.anzeige === 'minTag'} onclick={() => onChange({ ...s, anzeige: 'minTag' })}>längster Tag (min)</button>

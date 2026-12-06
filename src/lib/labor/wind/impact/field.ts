@@ -4,7 +4,7 @@
  * wirkt nicht auf Platzierung und Optimierung.
  */
 import { toLonLat, toLambert } from '../../core/grid';
-import { existingKey, type Turbine, type NoiseSettings, type ShadowSettings, type ImpactField, type ImpactAt, type ExistingSel } from '../types';
+import { existingKey, type Turbine, type NoiseSettings, type ShadowSettings, type ImpactField, type ImpactAt, type ExistingSel, type ImpactRx } from '../types';
 import { TURBINE } from '../turbine';
 import {
 	cellX,
@@ -24,6 +24,7 @@ import {
 import { shadowAt, shadowField, SHADOW_RANGE, SHADOW_R, type ShadowSource, type ShadowResult } from './shadow';
 import { sunTable, type SunTable } from './sun';
 import { isolines } from './contour';
+import { compMax, exceed, onlyReceptors, receptorGrid, topAffected, RX_SIEDLUNG, type Receptors, type RxSource } from './receptors';
 
 /** Rand um das Arbeitsgebiet (m), für Lärm und Schatten */
 export const IMPACT_MARGIN_M = 2000;
@@ -119,6 +120,28 @@ export const zusatz = (L: number, L95: number) => 10 * Math.log10(1 + 10 ** ((L 
 interface AreaLike {
 	meta: { origin: [number, number]; pixel_m: number };
 	data: { area: { c0: number; r0: number; c1: number; r1: number } };
+	/** Siedlung und Häuser im Grünen (AreaModel.rxSource), fehlt in Tests ohne Quellen */
+	rxSource?: () => RxSource;
+}
+
+/** Kennzahlen auf Siedlung/HiG aus einem Feld (Werte v) */
+function rxStats(rx: Receptors, v: Float32Array, rows: { label: string; v: Float32Array; level: number }[], unit: string, min: number): ImpactRx {
+	const cm = compMax(rx, v);
+	let sc = 0;
+	for (const k of rx.kind) if (k === RX_SIEDLUNG) sc++;
+	return {
+		rows: rows.map((r) => ({ label: r.label, ...exceed(rx, r.v, r.level, r.v === v ? cm : undefined) })),
+		top: topAffected(rx, v, 10, min, cm).map((t) => ({
+			kind: t.kind === RX_SIEDLUNG ? 'siedlung' : 'hig',
+			max: t.max,
+			ha: t.ha,
+			bbox: [toLonLat(t.bbox[0], t.bbox[1]), toLonLat(t.bbox[2], t.bbox[3])],
+			at: toLonLat(t.x, t.y)
+		})),
+		siedlungKm2: (sc * rx.g.cs * rx.g.cs) / 1e6,
+		higN: rx.comps.filter((c) => c.kind !== RX_SIEDLUNG).length,
+		unit
+	};
 }
 
 interface Ctl {
@@ -141,6 +164,23 @@ export class ImpactModel {
 	private rawFine: { key: string; cs: number; r: ShadowResult } | null = null;
 	/** Hintergrund L95 (dB) je Punkt, sobald es Daten gibt (Schnittstelle, noch ohne Datei) */
 	background: ((x: number, y: number) => number | null) | null = null;
+
+	private rxCache = new Map<string, Receptors>();
+
+	/** Siedlung/HiG auf dem Feldgitter der Zellgröße cs (gecacht je Quellstand) */
+	receptors(cs: number): Receptors | null {
+		const src = this.area.rxSource?.();
+		if (!src) return null;
+		const k = `${cs}|${src.sig}`;
+		let rx = this.rxCache.get(k);
+		if (!rx) {
+			rx = receptorGrid(this.grid(cs), src);
+			if (!rx.comps.length) return null;
+			this.rxCache.set(k, rx);
+			trimCache(this.rxCache);
+		}
+		return rx;
+	}
 
 	constructor(
 		private area: AreaLike,
@@ -248,7 +288,9 @@ export class ImpactModel {
 	}
 
 	private key(kind: string, turbines: Turbine[], s: unknown, sel?: ExistingSel) {
-		return `${kind}|${JSON.stringify(s)}|${sel ? `${sel.mode}:${[...sel.ignored].sort().join(',')}` : ''}|${this.own(turbines)
+		// Umrisse sind nur Kartenebene; Quellstand (Edits) gehört zum Ergebnis
+		const sv = s && typeof s === 'object' && !Array.isArray(s) ? { ...(s as object), umrisse: undefined } : s;
+		return `${kind}|${JSON.stringify(sv)}|${this.area.rxSource?.().sig ?? ''}|${sel ? `${sel.mode}:${[...sel.ignored].sort().join(',')}` : ''}|${this.own(turbines)
 			.map((t) => `${Math.round(t.x)},${Math.round(t.y)}`)
 			.join(';')}`;
 	}
@@ -311,9 +353,10 @@ export class ImpactModel {
 		const gain = shown === 'zuwachs';
 		const classes = gain ? GAIN_CLASSES : NOISE_CLASSES;
 		const levels = gain ? GAIN_LEVELS : NOISE_LEVELS;
+		const rx = this.receptors(g.cs);
 		const res: ImpactField = {
 			kind: 'laerm',
-			pieces: [render(g, L, classes, classes[0].lo)],
+			pieces: [render(g, rx && s.ansicht === 'quellen' ? onlyReceptors(rx, L) : L, classes, classes[0].lo)],
 			lines: levels.map((lv) => {
 				const strong = !gain && lv === NOISE_LIMIT.level;
 				return { level: lv, label: gain ? `+${lv} dB` : strong ? NOISE_LIMIT.label : `${lv} dB(A)`, strong, coords: toWgs(isolines(g, L, lv)) };
@@ -327,7 +370,16 @@ export class ImpactModel {
 				note,
 				exN,
 				exAvail: this.existingAvail(sel),
-				anzeige: shown
+				anzeige: shown,
+				rx: rx
+					? rxStats(
+							rx,
+							L,
+							levels.map((lv) => ({ label: gain ? `ab +${lv} dB` : `ab ${lv} dB(A)`, v: L, level: lv })),
+							gain ? 'dB' : 'dB(A)',
+							gain ? 0 : 20
+						)
+					: undefined
 			}
 		};
 		this.fieldCache.set(key, res);
@@ -370,9 +422,29 @@ export class ImpactModel {
 		const levels = hours ? SHADOW_LEVELS_H : SHADOW_LEVELS_MIN;
 		// Für die Klassen gilt „über 0“: 0 bleibt durchsichtig
 		for (let i = 0; i < v.length; i++) if (v[i] === 0) v[i] = -Infinity;
+		const rx = this.receptors(cs);
+		let rxOut: ImpactRx | undefined;
+		if (rx) {
+			// beide Kennzahlen (30 h/Jahr und 30 min/Tag), unabhängig von der Anzeige
+			const vh = new Float32Array(v.length), vm = new Float32Array(v.length);
+			for (let i = 0; i < v.length; i++) {
+				vh[i] = (r.steps[i] * r.stepMin) / 60;
+				vm[i] = r.maxDay[i] * r.stepMin;
+			}
+			rxOut = rxStats(
+				rx,
+				v,
+				[
+					{ label: 'ab 30 h/Jahr', v: vh, level: 30 },
+					{ label: 'ab 30 min/Tag', v: vm, level: 30 }
+				],
+				hours ? 'h/Jahr' : 'min/Tag',
+				0
+			);
+		}
 		const res: ImpactField = {
 			kind: 'schatten',
-			pieces: [render(g, v, hours ? SHADOW_CLASSES_H : SHADOW_CLASSES_MIN, 0)],
+			pieces: [render(g, rx && s.ansicht === 'quellen' ? onlyReceptors(rx, v) : v, hours ? SHADOW_CLASSES_H : SHADOW_CLASSES_MIN, 0)],
 			lines: levels.map((lv) => {
 				const lim = hours ? SHADOW_LIMIT_H : SHADOW_LIMIT_MIN;
 				const strong = lv === lim.level;
@@ -385,7 +457,8 @@ export class ImpactModel {
 				max,
 				areaKm2: levels.map((lv) => ({ level: lv, km2: countAbove(v, lv) * (cs * cs) / 1e6 })),
 				exN,
-				exAvail: sel.mode === 'keine' ? 0 : this.existingIn(sel, SHADOW_RANGE, { pts: this.own(turbines), d: EX_SHADOW_NEAR + SHADOW_RANGE }).length
+				exAvail: sel.mode === 'keine' ? 0 : this.existingIn(sel, SHADOW_RANGE, { pts: this.own(turbines), d: EX_SHADOW_NEAR + SHADOW_RANGE }).length,
+				rx: rxOut
 			}
 		};
 		// grobes Ergebnis nicht merken: sonst käme es statt der feinen Rechnung aus dem Cache
@@ -396,6 +469,23 @@ export class ImpactModel {
 
 	/** Wert am Punkt, Beitrag je eigener Anlage und Bestand zusammen (exakt am Punkt gerechnet) */
 	at(kind: 'laerm' | 'schatten', x: number, y: number): ImpactAt {
+		const r = this.atRaw(kind, x, y);
+		const q = this.quelleAt(x, y);
+		return q ? { ...r, quelle: q } : r;
+	}
+
+	/** Quellart (Siedlung/Haus im Grünen) an einem Punkt, im 25-m-Gitter */
+	quelleAt(x: number, y: number): 'siedlung' | 'hig' | undefined {
+		const rx = this.receptors(NOISE_CELL);
+		if (!rx) return undefined;
+		const g = rx.g;
+		const c = Math.floor((x - g.x0) / g.cs), r = Math.floor((g.y0 - y) / g.cs);
+		if (c < 0 || r < 0 || c >= g.w || r >= g.h) return undefined;
+		const k = rx.kind[r * g.w + c];
+		return k === RX_SIEDLUNG ? 'siedlung' : k ? 'hig' : undefined;
+	}
+
+	private atRaw(kind: 'laerm' | 'schatten', x: number, y: number): ImpactAt {
 		const g = this.grid(NOISE_CELL);
 		const inside = x >= g.x0 && x <= g.x0 + g.w * g.cs && y <= g.y0 && y >= g.y0 - g.h * g.cs;
 		if (!inside) return { kind, value: null, parts: [] };

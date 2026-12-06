@@ -101,6 +101,23 @@ export interface NoiseSettings {
 	anzeige: 'pegel' | 'zusatz' | 'zuwachs';
 	/** Bestandsanlagen (OSM, Typ unbekannt) mit Ersatzwerten einrechnen; fehlt = aus (bis 12/2026 an) */
 	bestand?: boolean;
+	/** Feld überall oder nur auf Siedlung/Häusern im Grünen; fehlt = 'feld' */
+	ansicht?: RxAnsicht;
+	/** Umrisse von Siedlung/Häusern im Grünen zeigen; fehlt = an */
+	umrisse?: boolean;
+}
+
+export type RxAnsicht = 'feld' | 'quellen';
+
+/** Kennzahlen auf Siedlung und Häusern im Grünen (Quellen aus flaechenlabor.tif) */
+export interface ImpactRx {
+	/** je Schwelle: Siedlungsfläche darüber (km²) und Zahl der HiG-Cluster mit Höchstwert darüber */
+	rows: { label: string; siedlungKm2: number; higN: number }[];
+	/** am stärksten betroffene Flächen (höchster Wert, absteigend, höchstens 10) */
+	top: { kind: 'siedlung' | 'hig'; max: number; ha: number; bbox: [[number, number], [number, number]]; at: [number, number] }[];
+	siedlungKm2: number;
+	higN: number;
+	unit: string;
 }
 
 export const DEFAULT_NOISE: NoiseSettings = { ws: 10, gelaende: true, anzeige: 'pegel', bestand: false };
@@ -111,6 +128,8 @@ export interface ShadowSettings {
 	anzeige: 'stunden' | 'minTag';
 	/** Bestandsanlagen (OSM) mit Ersatzwerten einrechnen; fehlt = aus */
 	bestand?: boolean;
+	ansicht?: RxAnsicht;
+	umrisse?: boolean;
 }
 
 /** Welche Bestandsanlagen gelten (wie in Abstand und Nachlauf): alle bis auf die ignorierten, oder keine */
@@ -137,6 +156,8 @@ export interface ImpactStats {
 	exAvail?: number;
 	/** tatsächlich angezeigte Größe (z. B. Pegel statt Zuwachs, wenn kein Bestand) */
 	anzeige?: NoiseSettings['anzeige'];
+	/** Siedlung/Häuser im Grünen (fehlt, wenn keine Quellen im Gebiet) */
+	rx?: ImpactRx;
 }
 
 export interface ImpactField {
@@ -165,6 +186,8 @@ export interface ImpactAt {
 	/** Bestand zusammen (Lärm dB(A), Schatten h/Jahr) und Zahl der Bestandsanlagen im Umkreis */
 	ex?: number | null;
 	exN?: number;
+	/** Quellart am Punkt (Siedlung bzw. Haus im Grünen), sonst fehlt */
+	quelle?: 'siedlung' | 'hig';
 }
 
 export interface TurbineResult {

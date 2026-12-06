@@ -193,6 +193,33 @@ Die +3 dB der Bodendämpfung werden zum Teil von der stärkeren Luftdämpfung de
   Orientierungswerte; nahe den Anlagen nur blass grau. Schatten im 25-m-Raster
   (am Handy zuerst 50 m).
 
+## Siedlung und Häuser im Grünen
+
+Quellen aus `flaechenlabor.tif` (Band `quellen`, Bit `siedlung` = Wohnbauland
+und `hig` = Häuser im Grünen, mit den Edits des Flächenlabors; Siedlung hat
+Vorrang). Im Reiter Lärm bzw. Schatten:
+
+- **Umrisse zeigen** (Vorgabe an): Siedlung grau umrandet und leicht gefüllt,
+  HiG dunkel, über dem Feld und unter den Isolinien (`ui/rxLayer.ts`, Worker
+  `rx-outlines`).
+- **Ansicht** „ganzes Feld“ oder „nur Siedlung/HiG“: Das Feld wird nur auf den
+  Quellzellen gefärbt (gleiche Farbklassen), Isolinien bleiben.
+- **Kennzahlen** (`wind/impact/receptors.ts`): Jede Quellzelle markiert die
+  Feldzelle, in der ihr Mittelpunkt liegt (Labor-Gitter und Feldgitter sind
+  um eine halbe Zelle versetzt, also ≤ 12,5 m; beim groben Schatten (50 m)
+  fallen bis zu vier Quellzellen in eine Feldzelle). Zusammenhängende Zellen
+  gleicher Art (8er-Nachbarschaft) bilden eine Siedlungsfläche bzw. einen
+  HiG-Cluster. Lärm: Siedlungsfläche (ha) mit Pegel ≥ 35/40/45 dB(A) und Zahl
+  der HiG-Cluster, deren höchster Pegel ≥ der Schwelle ist (bei „Zuwachs“:
+  +1/+3 dB). Schatten: dasselbe für ≥ 30 h/Jahr und ≥ 30 min/Tag (beide,
+  unabhängig von der Anzeige). Dazu die Liste der am stärksten betroffenen
+  Flächen (höchster Wert je Fläche, höchstens 10, Klick zoomt hin). Gezählt
+  wird im ganzen Feld (Gebiet + 2 km).
+- Der Wert unter der Maus bzw. beim Antippen nennt die Quellart („Siedlung“,
+  „Haus im Grünen“).
+- Ansicht und Umrisse stehen in `noise`/`shadow` (`ansicht`, `umrisse`) und im
+  Teilen-Link; fehlen sie, gelten die Vorgaben.
+
 ## Darstellung
 
 - **Neutrale Farben ohne Wertung** (keine Ampel- oder Rottöne, `field.ts`):
@@ -270,5 +297,6 @@ Die +3 dB der Bodendämpfung werden zum Teil von der stärkeren Luftdämpfung de
 | `wind/impact/contour.ts` | Isolinien (Marching Squares, verbunden) |
 | `wind/impact/field.ts` | `ImpactModel`: Gitter, Cache, Farbklassen, Zuwachs (`gainOf`, `gainField`), Reichweite des Bestands, Hintergrund-Schnittstelle |
 | `wind/impact/impact.test.ts` | Handrechnung, NOAA-Referenzen, Schattengeometrie, Laufzeit |
-| `worker/protocol.ts`, `labor.worker.ts` | `impact-field`, `impact-at` |
-| `ui/ImpactPanel.svelte`, `NoisePanel.svelte`, `ShadowPanel.svelte`, `impactLayer.ts` | Reiter und Kartenebene |
+| `worker/protocol.ts`, `labor.worker.ts` | `impact-field`, `impact-at`, `rx-outlines` |
+| `wind/impact/receptors.ts` | Siedlung/HiG auf dem Feldgitter, Flächen, Kennzahlen (Test `receptors.test.ts`) |
+| `ui/ImpactPanel.svelte`, `NoisePanel.svelte`, `ShadowPanel.svelte`, `impactLayer.ts`, `rxLayer.ts` | Reiter und Kartenebenen |

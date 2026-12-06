@@ -227,6 +227,11 @@ self.onmessage = async (ev: MessageEvent<Request>) => {
 				post({ type: 'impact-at', job: msg.job, at });
 				break;
 			}
+			case 'rx-outlines': {
+				const o = model?.sourceOutlines() ?? { siedlung: [], hig: [] };
+				post({ type: 'rx-outlines', job: msg.job, ...o });
+				break;
+			}
 			case 'cancel': {
 				latestJob = Math.max(latestJob, msg.job);
 				latestImpact = Math.max(latestImpact, msg.job);

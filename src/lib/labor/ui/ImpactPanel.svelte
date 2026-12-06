@@ -9,8 +9,9 @@
 	import type { Map as MlMap, MapMouseEvent } from 'maplibre-gl';
 	import { toLambert } from '../core/grid';
 	import type { LaborClient } from '../worker/client';
-	import type { ExistingSel, ImpactAt, ImpactKind, ImpactStats, NoiseSettings, ShadowSettings, Turbine } from '../wind/types';
+	import type { ExistingSel, ImpactAt, ImpactKind, ImpactStats, NoiseSettings, ShadowSettings, Turbine, RxAnsicht } from '../wind/types';
 	import { hideImpact, showImpact } from './impactLayer';
+	import { hideRx, showRx, type RxOutlines } from './rxLayer';
 
 	let {
 		kind,
@@ -24,6 +25,9 @@
 		classes,
 		unit,
 		stats = $bindable(null),
+		rxView = 'feld',
+		rxOutline = true,
+		onRx,
 		children
 	}: {
 		kind: ImpactKind;
@@ -41,8 +45,34 @@
 		unit: string;
 		/** letzte Kennzahlen (für die Bedienung im Reiter) */
 		stats?: ImpactStats | null;
+		/** Feld überall oder nur auf Siedlung/Häusern im Grünen */
+		rxView?: RxAnsicht;
+		/** Umrisse von Siedlung/HiG zeigen */
+		rxOutline?: boolean;
+		onRx?: (p: { ansicht?: RxAnsicht; umrisse?: boolean }) => void;
 		children?: Snippet;
 	} = $props();
+
+	// --- Siedlung und Häuser im Grünen ---------------------------------------
+	let rxO = $state<RxOutlines | null>(null);
+	const QUELLE = { siedlung: 'Siedlung', hig: 'Haus im Grünen' } as const;
+	async function loadRx() {
+		try {
+			const r = await client.request({ type: 'rx-outlines' }, 'rx-outlines');
+			if (alive) rxO = { siedlung: r.siedlung, hig: r.hig };
+		} catch {
+			rxO = { siedlung: [], hig: [] };
+		}
+	}
+	$effect(() => {
+		if (!rxO) return;
+		if (rxOutline && (rxO.siedlung.length || rxO.hig.length)) showRx(map, rxO);
+		else hideRx(map);
+	});
+	function zoomTo(b: [[number, number], [number, number]]) {
+		map.fitBounds(b, { padding: 90, maxZoom: 15, duration: 600 });
+	}
+	const ha = (km2: number) => fmt(km2 * 100, km2 * 100 < 10 ? 1 : 0);
 
 	let busy = $state(false);
 	/** Schatten: grobes Ergebnis steht, 25 m wird nachgerechnet */
@@ -170,6 +200,7 @@
 	};
 
 	onMount(() => {
+		loadRx();
 		map.on('mousemove', hover);
 		map.on('click', hover);
 		map.on('mouseout', out);
@@ -185,6 +216,7 @@
 		map.off('impacttap' as never, tap as never);
 		map.off('movestart', clear);
 		hideImpact(map);
+		hideRx(map);
 	});
 </script>
 
@@ -218,6 +250,45 @@
 	</table>
 {/if}
 
+{#if stats?.rx || (rxO && (rxO.siedlung.length || rxO.hig.length))}
+	<div class="rx">
+		<div class="rxh">Siedlung und Häuser im Grünen</div>
+		<label class="chk"><input type="checkbox" checked={rxOutline} onchange={(e) => onRx?.({ umrisse: (e.currentTarget as HTMLInputElement).checked })} /> Umrisse zeigen</label>
+		<div class="seg" role="radiogroup" aria-label="Ansicht">
+			<button role="radio" aria-checked={rxView !== 'quellen'} class:on={rxView !== 'quellen'} onclick={() => onRx?.({ ansicht: 'feld' })}>ganzes Feld</button>
+			<button role="radio" aria-checked={rxView === 'quellen'} class:on={rxView === 'quellen'} onclick={() => onRx?.({ ansicht: 'quellen' })}>nur Siedlung/HiG</button>
+		</div>
+		{#if stats?.rx}
+			{@const rx = stats.rx}
+			<table class="kv rxt">
+				<thead><tr><th></th><th>Siedlung</th><th>HiG-Cluster</th></tr></thead>
+				<tbody>
+					{#each rx.rows as r (r.label)}
+						<tr><td>{r.label}</td><td>{ha(r.siedlungKm2)} ha</td><td>{r.higN}</td></tr>
+					{/each}
+					<tr class="muted"><td>im Gebiet + 2 km</td><td>{ha(rx.siedlungKm2)} ha</td><td>{rx.higN}</td></tr>
+				</tbody>
+			</table>
+			{#if rx.top.length}
+				<div class="rxh2">Am stärksten betroffen (höchster Wert je Fläche)</div>
+				<ol class="top">
+					{#each rx.top as t, i (i)}
+						<li>
+							<button onclick={() => zoomTo(t.bbox)} title="hinzoomen">
+								<span class="k" class:hig={t.kind === 'hig'}></span>
+								<span class="n">{QUELLE[t.kind]}{t.kind === 'siedlung' ? ` · ${fmt(t.ha, t.ha < 10 ? 1 : 0)} ha` : ''}</span>
+								<b>{fmt(t.max, kind === 'laerm' ? 1 : 0)} {rx.unit}</b>
+							</button>
+						</li>
+					{/each}
+				</ol>
+			{:else}
+				<p class="small muted">Keine Siedlung und kein Haus im Grünen im Feld.</p>
+			{/if}
+		{/if}
+	</div>
+{/if}
+
 {#if tipMsg}
 	{@const q = place(tipX, tipY)}
 	<div class="tip" class:flip={q.flip} style:left="{q.left}px" style:top="{q.top}px">{tipMsg}</div>
@@ -225,6 +296,7 @@
 {#if tip}
 	{@const q = place(tip.x, tip.y)}
 	<div class="tip" class:flip={q.flip} style:left="{q.left}px" style:top="{q.top}px">
+		{#if tip.at.quelle}<div class="q">{QUELLE[tip.at.quelle]}</div>{/if}
 		{#if tip.at.kind === 'laerm' && tip.at.anzeige === 'zuwachs'}
 			<b>+{fmt(tip.at.value ?? 0)} dB</b> durch eigene · gesamt {fmt(tip.at.total ?? 0)} dB(A)
 		{:else if tip.at.kind === 'laerm'}
@@ -310,6 +382,104 @@
 	}
 	.part {
 		opacity: 0.85;
+	}
+	.q {
+		font-weight: 600;
+		color: #e5e7eb;
+	}
+	.rx {
+		margin-top: 0.6rem;
+		padding-top: 0.45rem;
+		border-top: 1px solid #eceef3;
+	}
+	.rxh {
+		font-size: 0.78rem;
+		font-weight: 600;
+		color: #374151;
+		margin-bottom: 0.25rem;
+	}
+	.rxh2 {
+		font-size: 0.72rem;
+		color: #5b6070;
+		margin: 0.45rem 0 0.15rem;
+	}
+	.chk {
+		display: flex;
+		gap: 0.35rem;
+		font-size: 0.78rem;
+		margin-bottom: 0.3rem;
+	}
+	.seg {
+		display: flex;
+		gap: 0.25rem;
+		margin-bottom: 0.35rem;
+	}
+	.seg button {
+		border: 1px solid #c5c9d6;
+		background: #fff;
+		border-radius: 5px;
+		padding: 0.2rem 0.45rem;
+		cursor: pointer;
+		font-size: 0.76rem;
+	}
+	.seg button.on {
+		background: var(--blue-dark, #1e3689);
+		color: #fff;
+	}
+	.rxt th {
+		font-weight: 500;
+		color: #6b7080;
+		text-align: right;
+		font-size: 0.7rem;
+	}
+	.rxt td:nth-child(2) {
+		text-align: right;
+		font-variant-numeric: tabular-nums;
+	}
+	.rxt tr.muted td {
+		color: #9aa0ad;
+	}
+	.top {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+	}
+	.top button {
+		display: flex;
+		width: 100%;
+		align-items: center;
+		gap: 0.35rem;
+		border: 0;
+		background: none;
+		padding: 0.18rem 0.1rem;
+		font-size: 0.76rem;
+		cursor: pointer;
+		text-align: left;
+		color: #1f2937;
+		border-radius: 4px;
+	}
+	.top button:hover {
+		background: #f1f3f8;
+	}
+	.top .n {
+		flex: 1;
+	}
+	.top b {
+		font-variant-numeric: tabular-nums;
+	}
+	.top .k {
+		width: 10px;
+		height: 10px;
+		border: 1.3px solid #374151;
+		background: rgba(55, 65, 81, 0.12);
+		border-radius: 2px;
+	}
+	.top .k.hig {
+		background: #111827;
+	}
+	:global(.labor.touch) .top button,
+	:global(.labor.touch) .seg button {
+		min-height: 36px;
 	}
 	.spin {
 		display: inline-block;

@@ -214,6 +214,15 @@ const WIND_ENUM: Record<string, readonly string[]> = {
 };
 const WIND_BOOL = ['freeSpacing', 'rotorInside'];
 
+/** Siedlung/HiG in Lärm/Schatten (seit 12/2026): Ansicht und Umrisse; fehlen = Vorgaben */
+function readRx(v: Record<string, unknown>, out: { ansicht?: 'feld' | 'quellen'; umrisse?: boolean }) {
+	if (v.ansicht !== undefined) out.ansicht = oneOf(v.ansicht, ['feld', 'quellen'] as const);
+	if (v.umrisse !== undefined) {
+		if (typeof v.umrisse !== 'boolean') throw new ShareError('Ungültiger Wert im Link.');
+		out.umrisse = v.umrisse;
+	}
+}
+
 /** Kompaktes JSON → geprüftes Szenario. pixelM für die Gebietsgröße. */
 export function expand(o: unknown, pixelM: number, maxKm2 = MAX_AREA_KM2): Shared {
 	if (!isObj(o)) throw new ShareError('Der Link enthält kein Szenario.');
@@ -287,6 +296,7 @@ export function expand(o: unknown, pixelM: number, maxKm2 = MAX_AREA_KM2): Share
 						n[b] = v[b] as boolean;
 					}
 				if (v.anzeige !== undefined) n.anzeige = oneOf(v.anzeige, ['pegel', 'zusatz', 'zuwachs'] as const);
+				readRx(v, n);
 				wind.noise = n;
 			} else if (k === 'shadow') {
 				if (!isObj(v)) throw new ShareError('Ungültige Schatteneinstellungen im Link.');
@@ -295,6 +305,7 @@ export function expand(o: unknown, pixelM: number, maxKm2 = MAX_AREA_KM2): Share
 					if (typeof v.bestand !== 'boolean') throw new ShareError('Ungültiger Wert im Link.');
 					wind.shadow.bestand = v.bestand;
 				}
+				readRx(v, wind.shadow);
 			} else if (k === 'economy') {
 				if (v === null) wind.economy = null;
 				else {

@@ -45,7 +45,7 @@
 
 <section>
 	<h3>Lärm</h3>
-	<ImpactPanel kind="laerm" {map} {client} {turbines} {existing} noise={s} shadow={DEFAULT_SHADOW} {paused} classes={gain ? GAIN : CLASSES} unit="dB" bind:stats>
+	<ImpactPanel kind="laerm" {map} {client} {turbines} {existing} noise={s} shadow={DEFAULT_SHADOW} {paused} classes={gain ? GAIN : CLASSES} unit="dB" bind:stats rxView={s.ansicht ?? 'feld'} rxOutline={s.umrisse !== false} onRx={(p) => set(p)}>
 		<label class="row">
 			Wind in Nabenhöhe
 			<select value={s.ws} onchange={(e) => set({ ws: +(e.currentTarget as HTMLSelectElement).value })}>

@@ -21,6 +21,8 @@ export type Request =
 	| { type: 'impact-field'; job: number; kind: ImpactKind; turbines: Turbine[]; noise: NoiseSettings; shadow: ShadowSettings; existing?: ExistingSel; coarse?: boolean }
 	/** Wert und Beitrag je Anlage an einem Punkt (EPSG:31287), zur letzten Rechnung */
 	| { type: 'impact-at'; job: number; kind: ImpactKind; x: number; y: number }
+	/** Umrisse von Siedlung und Häusern im Grünen (EPSG:31287), für Lärm/Schatten und das Lineal */
+	| { type: 'rx-outlines'; job: number }
 	| { type: 'cancel'; job: number };
 
 export interface PolygonOut {
@@ -46,6 +48,7 @@ export type Response =
 	/** field = null: abgebrochen (neuerer Auftrag) */
 	| { type: 'impact-field'; job: number; field: ImpactField | null }
 	| { type: 'impact-at'; job: number; at: ImpactAt }
+	| { type: 'rx-outlines'; job: number; siedlung: [number, number][][][]; hig: [number, number][][][] }
 	| { type: 'error'; job: number; message: string };
 
 /** Auftrag ohne Nummer (die vergibt der Client). */

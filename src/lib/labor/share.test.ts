@@ -109,6 +109,15 @@ describe('share', () => {
 		expect(old.wind.noise).toEqual(defaultWindSettings().noise);
 		expect(old.wind.shadow).toEqual(defaultWindSettings().shadow);
 		expect(() => expand({ a: [20800, 5000, 21400, 5600], w: { noise: { ws: 99 } } }, 25)).toThrow();
+		// Siedlung/HiG-Ansicht und Umrisse: Rundreise, alte Links ohne die Felder
+		const r = sample();
+		r.wind = { ...r.wind, noise: { ...r.wind.noise!, ansicht: 'quellen', umrisse: false }, shadow: { anzeige: 'stunden', ansicht: 'quellen' } };
+		const rd = await decodeShare(await encodeShare(r), 25);
+		expect(rd.wind.noise!.ansicht).toBe('quellen');
+		expect(rd.wind.noise!.umrisse).toBe(false);
+		expect(rd.wind.shadow!.ansicht).toBe('quellen');
+		expect(old.wind.noise!.ansicht).toBeUndefined();
+		expect(() => expand({ a: [20800, 5000, 21400, 5600], w: { shadow: { ansicht: 'x' } } }, 25)).toThrow();
 	});
 
 	it('ohne Windräder', async () => {
