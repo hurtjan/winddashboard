@@ -21,6 +21,8 @@
 	import { EIGEN_RGBA, swatch } from './palette';
 	import { laborFile, WIND_FILES } from '../data';
 	import { processRose, roseSpacingWeights, requiredDistance } from '../wind/spacing';
+	import { Measure, type MeasureInfo } from './measureLayer';
+	import { fmtLen, type XY } from '../core/measure';
 
 	let { st, map, client, meta, onBack }: { st: LaborState; map: MlMap; client: LaborClient; meta: LaborMeta; onBack: () => void } =
 		$props();
@@ -50,7 +52,7 @@
 	let drawCtl = $state<DrawCtl | null>(null);
 	let drawN = $state(0);
 	/** Am Finger: was ein Tippen auf der Karte tut (eindeutig statt Klick-Varianten) */
-	type TMode = 'setzen' | 'auswahl' | 'flaechen' | 'bestand';
+	type TMode = 'setzen' | 'auswahl' | 'flaechen' | 'bestand' | 'messen';
 	let tmode = $state<TMode>('auswahl');
 	/** Schmal: Reiter und Höhe des Sheets, Windrose auf der Karte zugeklappt, Kartenauswahl-Details */
 	let wTab = $state('anlagen');
@@ -71,13 +73,72 @@
 		['setzen', 'Setzen'],
 		['auswahl', 'Auswählen'],
 		['flaechen', 'Flächen'],
-		['bestand', 'Bestand']
+		['bestand', 'Bestand'],
+		['messen', 'Messen']
 	];
 	function setTmode(m: TMode) {
 		tmode = m;
 		placing = m === 'setzen';
 		addingArea = m === 'flaechen';
 		windHover = null;
+		if (m === 'messen') startMeasure();
+		else if (measuring) finishMeasure(false);
+	}
+
+	// --- Lineal ------------------------------------------------------------
+	/** Werkzeug „Messen“ aktiv: Klick/Tippen setzt Messpunkte statt Windräder */
+	let measuring = $state(false);
+	let measInfo = $state<MeasureInfo | null>(null);
+	let meas: Measure | null = null;
+	/** Kanten zum Fangen: gewählte Flächen und Siedlung/HiG (einmal geladen) */
+	let selRings: XY[][] = [];
+	let rxRings: XY[][] | null = null;
+	const ringsOf = (polys: [number, number][][][]) => polys.flat() as XY[][];
+	function snapTargets() {
+		const ign = new Set(st.wind.ignoredExisting ?? []);
+		const points: XY[] = [
+			...st.turbines.filter((t) => !t.existing).map((t) => [t.x, t.y] as XY),
+			...(st.wind.existingMode === 'keine' ? [] : existing.filter(([x, y]) => !ign.has(existingKey(x, y))))
+		];
+		const lines = [...selRings, ...ringsOf(st.wind.blocked), ...ringsOf(st.wind.search), ...(rxRings ?? [])];
+		return { points, lines };
+	}
+	function startMeasure() {
+		if (!meas) meas = new Measure(map, snapTargets, (i) => (measInfo = i));
+		else if (meas.done) meas.clear();
+		measuring = true;
+		placing = false;
+		addingArea = false;
+		selectedId = null;
+		drawTurbines();
+		map.doubleClickZoom.disable();
+		map.getCanvas().style.cursor = 'crosshair';
+		if (!rxRings) {
+			rxRings = [];
+			client
+				.request({ type: 'rx-outlines' }, 'rx-outlines')
+				.then((r) => (rxRings = [...ringsOf(r.siedlung), ...ringsOf(r.hig)]))
+				.catch(() => {});
+		}
+		meas.render();
+	}
+	/** Messung beenden (Doppelklick, „Fertig“, Esc); die Linie bleibt stehen */
+	function finishMeasure(resetMode = true) {
+		meas?.finish();
+		measuring = false;
+		map.doubleClickZoom.enable();
+		map.getCanvas().style.cursor = placing ? 'crosshair' : '';
+		if (resetMode && tmode === 'messen') setTmode('auswahl');
+	}
+	function clearMeasure() {
+		meas?.clear();
+		measInfo = null;
+		if (measuring) meas?.render();
+	}
+	function toggleMeasure() {
+		if (measuring) finishMeasure();
+		else if (device.touch && !impactTab) setTmode('messen');
+		else startMeasure();
 	}
 	let offMsg: (() => void) | null = null;
 	let ready = false;
@@ -252,6 +313,9 @@
 
 	export function teardown() {
 		stopDraw?.();
+		meas?.remove();
+		meas = null;
+		map.doubleClickZoom.enable();
 		offMsg?.();
 		offMsg = null;
 		if (optimizing) client.send({ type: 'cancel' });
@@ -670,7 +734,7 @@
 			if (e.touches.length > 1) return abort();
 			if (optimizing || drawingKind || !ready) return;
 			const p = pt(e.touches[0]);
-			const own = tmode === 'setzen' || tmode === 'auswahl' ? nearestTurbine(p[0], p[1], true) : null;
+			const own = !measuring && (tmode === 'setzen' || tmode === 'auswahl') ? nearestTurbine(p[0], p[1], true) : null;
 			g = { p, t0: performance.now(), id: own, drag: false, moved: false, ox: 0, oy: 0, snap: null, long: false };
 			if (own && own === selectedId) {
 				startDrag(g);
@@ -750,6 +814,7 @@
 		const tap = ([px, py]: [number, number], own: string | null) => {
 			const l = map.unproject([px, py]);
 			const [x, y] = toLambert(l.lng, l.lat);
+			if (measuring) return meas?.add(l, 22);
 			if (impactTab && !own) {
 				// Reiter Lärm/Schatten: Tippen zeigt den Wert an der Stelle (kein Setzen)
 				const r = el.getBoundingClientRect();
@@ -797,7 +862,7 @@
 		let drag: { id: string; ox: number; oy: number; moved: boolean } | null = null;
 		let dragSnap: Snap2 | null = null;
 		const down = (e: MapLayerMouseEvent) => {
-			if (fromTouch()) return;
+			if (fromTouch() || measuring) return;
 			const id = e.features?.[0]?.properties?.id as string | undefined;
 			if (!id || optimizing) return;
 			e.preventDefault();
@@ -858,6 +923,7 @@
 		const click = (e: MapMouseEvent) => {
 			if (fromTouch()) return; // Finger: eigene Behandlung (bindTouch)
 			if (suppressClick) return void (suppressClick = false);
+			if (measuring) return meas?.add(e.lngLat);
 			if (optimizing || drawingKind) return;
 			const hit = map.queryRenderedFeatures(e.point, { layers: ['labor-turb-pt'] });
 			if (hit.length) return;
@@ -870,8 +936,24 @@
 			}
 			placeAt(x, y);
 		};
+		const measMove = (e: MapMouseEvent) => {
+			if (measuring && !fromTouch()) meas?.move(e.lngLat);
+		};
+		const dbl = (e: MapMouseEvent) => {
+			if (!measuring) return;
+			e.preventDefault();
+			finishMeasure();
+		};
 		const key = (e: KeyboardEvent) => {
 			const typing = document.activeElement && document.activeElement !== document.body && document.activeElement.tagName !== 'BUTTON';
+			// Lineal: Esc/Enter beendet, Entf/Rücktaste löscht die Messung
+			if (!typing && !selectedId && (measuring || measInfo?.n)) {
+				if (e.key === 'Escape' || (e.key === 'Enter' && measuring)) return finishMeasure();
+				if (e.key === 'Delete' || e.key === 'Backspace') {
+					e.preventDefault();
+					return clearMeasure();
+				}
+			}
 			if (!selectedId || drawingKind || typing) return;
 			if (e.key === 'Delete' || e.key === 'Backspace') removeSelected();
 			// L fixiert bzw. löst die ausgewählte Anlage (z. B. gleich nach dem Verschieben)
@@ -883,7 +965,7 @@
 			}
 		};
 		const enter = () => (map.getCanvas().style.cursor = 'move');
-		const leave = () => (map.getCanvas().style.cursor = placing ? 'crosshair' : '');
+		const leave = () => (map.getCanvas().style.cursor = placing || measuring ? 'crosshair' : '');
 		map.on('mousedown', 'labor-turb-pt', down);
 		map.on('mouseenter', 'labor-turb-pt', enter);
 		map.on('mouseleave', 'labor-turb-pt', leave);
@@ -892,6 +974,8 @@
 		map.on('mouseout', hoverOut);
 		map.on('mouseup', up);
 		map.on('click', click);
+		map.on('mousemove', measMove);
+		map.on('dblclick', dbl);
 		window.addEventListener('keydown', key);
 		const offTouch = bindTouch();
 		unbind = () => {
@@ -904,13 +988,15 @@
 			map.off('mouseout', hoverOut);
 			map.off('mouseup', up);
 			map.off('click', click);
+			map.off('mousemove', measMove);
+			map.off('dblclick', dbl);
 			window.removeEventListener('keydown', key);
 			map.getCanvas().style.cursor = '';
 		};
 	}
 
 	$effect(() => {
-		map.getCanvas().style.cursor = placing ? 'crosshair' : '';
+		map.getCanvas().style.cursor = placing || measuring ? 'crosshair' : '';
 	});
 	// %-Beschriftung je Anlage am Telefon erst ab Zoom 13, Abstandsformen nur der ausgewählten
 	$effect(() => {
@@ -1097,6 +1183,7 @@
 		}
 		const r = await client.request({ type: 'polygons', ids: $state.snapshot(st.selected) }, 'polygons');
 		areaList = r.polys.map((p) => ({ id: p.id, ha: p.ha }));
+		selRings = r.polys.flatMap((p) => ringsOf(p.polys));
 		L.setOutline(map, 'labor-sel', r.polys.map((p) => p.polys), '#1e3689', 3);
 		if (windMode !== 'aus') L.setOutline(map, 'labor-gwa-outline', r.polys.map((p) => p.polys), '#111', 2);
 	}
@@ -1650,6 +1737,39 @@
 	</div>
 {/if}
 
+{#if info && (!device.touch || impactTab || measuring)}
+	<!-- Werkzeug „Messen“ (am Finger sonst in der Leiste „Tippen auf der Karte“) -->
+	<button class="measbtn" class:on={measuring} aria-pressed={measuring} title="Messen (Lineal)" aria-label="Messen" onclick={toggleMeasure}>
+		<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"
+			><path d="M3 17 17 3l4 4L7 21z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" /><path
+				d="M7 13l2 2M10 10l1.5 1.5M13 7l2 2M16 4l1.5 1.5"
+				stroke="currentColor"
+				stroke-width="1.6"
+				stroke-linecap="round"
+			/></svg
+		>
+	</button>
+{/if}
+{#if measuring || measInfo?.n}
+	<div class="measbar" class:touch={device.touch} role="region" aria-label="Messen">
+		<span class="mt">
+			{#if measInfo && measInfo.n > 1}
+				<b>{fmtLen(measuring ? measInfo.live : measInfo.total)}</b>{measInfo.n > 2 ? ` · ${measInfo.n - 1} Abschnitte` : ''}
+			{:else if measuring}
+				{device.touch ? 'Punkte antippen' : 'Punkte klicken'} – fängt an Windrädern und Kanten
+			{:else}
+				Messung
+			{/if}
+		</span>
+		{#if measuring}
+			<button class="mb" disabled={!measInfo?.n} onclick={() => meas?.back()} aria-label="letzten Punkt entfernen" title="letzten Punkt entfernen">↶</button>
+			<button class="mb primary" onclick={() => finishMeasure()}>Fertig</button>
+		{/if}
+		<button class="mb" onclick={() => (clearMeasure(), measuring && finishMeasure())} aria-label="Messung löschen" title="Messung löschen (Entf)">×</button>
+	</div>
+	{#if measuring && !device.touch}<div class="meashint">Klick setzt Punkte · Doppelklick oder Enter beendet · Entf löscht · Esc beendet</div>{/if}
+{/if}
+
 {#if toast}<div class="toast" class:top={!!sel && device.narrow}>{toast}</div>{/if}
 
 {#if sel && device.narrow}
@@ -2113,6 +2233,11 @@
 		position: fixed;
 		top: auto;
 		bottom: calc(var(--sheet-h, 0px) + 10px);
+		max-width: calc(100vw - 12px);
+	}
+	:global(.labor.narrow) .tmodes button {
+		padding: 0 9px;
+		font-size: 12.5px;
 	}
 	:global(.labor.narrow) .ur {
 		display: none;
@@ -2172,6 +2297,98 @@
 	}
 	:global(.labor.touch) select {
 		min-height: 36px;
+	}
+	.measbtn {
+		position: absolute;
+		top: 80px;
+		right: 10px;
+		z-index: 4;
+		width: 29px;
+		height: 29px;
+		display: grid;
+		place-items: center;
+		background: #fff;
+		border: 0;
+		border-radius: 4px;
+		box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.1);
+		color: #333;
+		cursor: pointer;
+	}
+	.measbtn.on {
+		background: #b45309;
+		color: #fff;
+	}
+	:global(.labor.touch) .measbtn {
+		width: 40px;
+		height: 40px;
+		top: 92px;
+	}
+	.measbar {
+		position: absolute;
+		left: 50%;
+		bottom: 3.4rem;
+		transform: translateX(-50%);
+		z-index: 22;
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		background: #fff;
+		border-radius: 9999px;
+		box-shadow: 0 2px 14px rgba(0, 0, 0, 0.18);
+		padding: 4px 6px 4px 14px;
+		font-size: 13px;
+		color: #334155;
+		max-width: calc(100% - 24px);
+		white-space: nowrap;
+	}
+	.measbar .mt {
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+	.measbar b {
+		color: #7c2d12;
+		font-variant-numeric: tabular-nums;
+	}
+	.measbar .mb {
+		min-width: 32px;
+		height: 30px;
+		border: 1px solid #e2e8f0;
+		border-radius: 9999px;
+		background: #fff;
+		font-size: 14px;
+		color: #334155;
+		cursor: pointer;
+		padding: 0 10px;
+	}
+	.measbar .mb.primary {
+		background: var(--blue-dark, #1e3689);
+		border-color: var(--blue-dark, #1e3689);
+		color: #fff;
+		font-weight: 600;
+	}
+	.measbar .mb:disabled {
+		opacity: 0.4;
+	}
+	.measbar.touch .mb {
+		height: 40px;
+		min-width: 44px;
+	}
+	:global(.labor.narrow) .measbar {
+		position: fixed;
+		bottom: calc(var(--sheet-h, 0px) + 62px);
+	}
+	.meashint {
+		position: absolute;
+		left: 50%;
+		bottom: 1.2rem;
+		transform: translateX(-50%);
+		z-index: 22;
+		background: rgba(20, 20, 20, 0.75);
+		color: #fff;
+		font-size: 11px;
+		padding: 2px 8px;
+		border-radius: 4px;
+		white-space: nowrap;
 	}
 	.toast {
 		position: fixed;
