@@ -11,7 +11,7 @@
 	import type { LaborClient } from '../worker/client';
 	import type { ExistingSel, ImpactAt, ImpactKind, ImpactStats, NoiseSettings, ShadowSettings, Turbine, RxAnsicht } from '../wind/types';
 	import { hideImpact, showImpact } from './impactLayer';
-	import { hideRx, showRx, type RxOutlines } from './rxLayer';
+	import { hideRx, hideRxLabels, showRx, showRxLabels, type RxOutlines } from './rxLayer';
 	import { hideRoads, showRoads } from './roadLayer';
 
 	let {
@@ -69,6 +69,12 @@
 		if (!rxO) return;
 		if (rxOutline && (rxO.siedlung.length || rxO.hig.length)) showRx(map, rxO);
 		else hideRx(map);
+	});
+	// Beschriftung der Umrisse mit der Klasse ihres höchsten Werts (mit den Umrissen an/aus)
+	$effect(() => {
+		const labels = stats?.rx?.labels;
+		if (rxOutline && fieldOn && labels?.length) showRxLabels(map, labels);
+		else hideRxLabels(map);
 	});
 	/** Straßen über dem Feld (Schalter im Reiter, Vorgabe an) */
 	let roads = $state(true);
@@ -260,6 +266,7 @@
 		map.off('movestart', clear);
 		hideImpact(map);
 		hideRx(map);
+		hideRxLabels(map);
 		hideRoads(map);
 	});
 </script>

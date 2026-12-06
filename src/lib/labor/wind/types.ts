@@ -188,6 +188,8 @@ export interface ImpactRx {
 	siedlungKm2: number;
 	higN: number;
 	unit: string;
+	/** Beschriftung je Fläche: Farbklasse ihres höchsten Werts, Lage (lon, lat), Größe (ha) */
+	labels?: { kind: 'siedlung' | 'hig'; text: string; ha: number; max: number; at: [number, number] }[];
 }
 
 export const DEFAULT_NOISE: NoiseSettings = { ws: 10, gelaende: true, anzeige: 'pegel', bestand: false };

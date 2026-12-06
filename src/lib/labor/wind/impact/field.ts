@@ -32,6 +32,8 @@ export const NOISE_CELL = 25;
 /** Schatten: immer 25-m-Raster wie Lärm (Rechnung läuft in Teilen, abbrechbar) */
 export const SHADOW_MAX_25 = Infinity;
 export const NOISE_LEVELS = [35, 40, 45];
+/** Hintergrund L95: Isolinien an den Klassengrenzen ab 32 dB(A) */
+export const BG_LEVELS = [32, 35, 40, 45];
 /** Zuwachs durch die eigenen Windräder (dB): Isolinien */
 export const GAIN_LEVELS = [1, 3];
 /** Zuwachs nur, wo der Gesamtpegel mindestens so hoch ist (unterste Lärmklasse) */
@@ -143,7 +145,15 @@ interface AreaLike {
 }
 
 /** Kennzahlen auf Siedlung/HiG aus einem Feld (Werte v) */
-function rxStats(rx: Receptors, v: Float32Array, rows: { label: string; v: Float32Array; level: number }[], unit: string, min: number): ImpactRx {
+function rxStats(
+	rx: Receptors,
+	v: Float32Array,
+	rows: { label: string; v: Float32Array; level: number }[],
+	unit: string,
+	min: number,
+	classes?: Cls[],
+	plus = false
+): ImpactRx {
 	const cm = compMax(rx, v);
 	let sc = 0;
 	for (const k of rx.kind) if (k === RX_SIEDLUNG) sc++;
@@ -158,8 +168,57 @@ function rxStats(rx: Receptors, v: Float32Array, rows: { label: string; v: Float
 		})),
 		siedlungKm2: (sc * rx.g.cs * rx.g.cs) / 1e6,
 		higN: rx.comps.filter((c) => c.kind !== RX_SIEDLUNG).length,
-		unit
+		unit,
+		labels: classes ? rxLabels(rx, cm, classes, unit, min, plus) : undefined
 	};
+}
+
+const fmtLo = (v: number) => v.toLocaleString('de-AT', { maximumFractionDigits: 2 });
+
+/**
+ * Beschriftung je Siedlungsfläche bzw. HiG-Cluster: Farbklasse des höchsten Werts
+ * („Siedlung · 40–42 dB“), am Zellmittelpunkt der Fläche, der der Mitte ihres
+ * Hüllrechtecks am nächsten liegt (liegt sicher in der Fläche).
+ */
+function rxLabels(rx: Receptors, cm: { max: Float64Array }, classes: Cls[], unit: string, min: number, plus: boolean): NonNullable<ImpactRx['labels']> {
+	const { g } = rx;
+	const n = rx.comps.length + 1;
+	const best = new Float64Array(n).fill(Infinity);
+	const at = new Int32Array(n).fill(-1);
+	const cx = new Float64Array(n), cy = new Float64Array(n);
+	for (const c of rx.comps) {
+		cx[c.id] = (c.bbox[0] + c.bbox[2]) / 2;
+		cy[c.id] = (c.bbox[1] + c.bbox[3]) / 2;
+	}
+	for (let i = 0; i < rx.comp.length; i++) {
+		const id = rx.comp[i];
+		if (!id) continue;
+		const col = i % g.w, row = (i - col) / g.w;
+		const d = (g.x0 + (col + 0.5) * g.cs - cx[id]) ** 2 + (g.y0 - (row + 0.5) * g.cs - cy[id]) ** 2;
+		if (d < best[id]) {
+			best[id] = d;
+			at[id] = i;
+		}
+	}
+	const sign = plus ? '+' : '';
+	const out: NonNullable<ImpactRx['labels']> = [];
+	for (const c of rx.comps) {
+		const m = cm.max[c.id];
+		if (!(m > min) || !(m >= classes[0].lo) || at[c.id] < 0) continue;
+		let k = 0;
+		while (k + 1 < classes.length && m >= classes[k + 1].lo) k++;
+		const range = k + 1 < classes.length ? `${sign}${fmtLo(classes[k].lo)}–${fmtLo(classes[k + 1].lo)}` : `≥ ${sign}${fmtLo(classes[k].lo)}`;
+		const i = at[c.id];
+		const col = i % g.w, row = (i - col) / g.w;
+		out.push({
+			kind: c.kind === RX_SIEDLUNG ? 'siedlung' : 'hig',
+			text: `${c.kind === RX_SIEDLUNG ? 'Siedlung' : 'Haus im Grünen'} · ${range} ${unit}`,
+			ha: (c.cells * g.cs * g.cs) / 1e4,
+			max: m,
+			at: toLonLat(g.x0 + (col + 0.5) * g.cs, g.y0 - (row + 0.5) * g.cs)
+		});
+	}
+	return out;
 }
 
 interface Ctl {
@@ -376,7 +435,7 @@ export class ImpactModel {
 		for (let i = 0; i < L.length; i++) if (L[i] > max) max = L[i];
 		const gain = shown === 'zuwachs' || shown === 'zusatz';
 		const classes = shown === 'zuwachs' ? GAIN_CLASSES : shown === 'zusatz' ? LOUD_CLASSES : shown === 'hintergrund' ? BG_CLASSES : NOISE_CLASSES;
-		const levels = shown === 'zuwachs' ? GAIN_LEVELS : shown === 'zusatz' ? LOUD_LEVELS : NOISE_LEVELS;
+		const levels = shown === 'zuwachs' ? GAIN_LEVELS : shown === 'zusatz' ? LOUD_LEVELS : shown === 'hintergrund' ? BG_LEVELS : NOISE_LEVELS;
 		const rx = this.receptors(g.cs);
 		const res: ImpactField = {
 			kind: 'laerm',
@@ -401,7 +460,9 @@ export class ImpactModel {
 							L,
 							levels.map((lv) => ({ label: gain ? `ab +${lv} dB` : `ab ${lv} dB(A)`, v: L, level: lv })),
 							gain ? 'dB' : 'dB(A)',
-							gain ? 0 : 20
+							gain ? 0 : 20,
+							classes,
+							gain
 						)
 					: undefined
 			}
@@ -463,7 +524,8 @@ export class ImpactModel {
 					{ label: 'ab 30 min/Tag', v: vm, level: 30 }
 				],
 				hours ? 'h/Jahr' : 'min/Tag',
-				0
+				0,
+				hours ? SHADOW_CLASSES_H : SHADOW_CLASSES_MIN
 			);
 		}
 		const res: ImpactField = {
