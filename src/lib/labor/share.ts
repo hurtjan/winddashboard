@@ -10,7 +10,7 @@
  */
 import type { CellRect } from './core/grid';
 import { FAMILIES, type Edit, type EditKind, type FamilyKey, type Params } from './core/model';
-import { DEFAULT_NOISE, DEFAULT_SHADOW, type Turbine, type WindSettings } from './wind/types';
+import { DEFAULT_NOISE, DEFAULT_NOISE_LIMIT, DEFAULT_SHADOW, type Turbine, type WindSettings } from './wind/types';
 import { defaultParams, defaultWindSettings, MAX_AREA_KM2, type Scenario } from './state.svelte';
 
 export const SHARE_VERSION = '1';
@@ -300,6 +300,18 @@ export function expand(o: unknown, pixelM: number, maxKm2 = MAX_AREA_KM2): Share
 				if (v.anzeige !== undefined) n.anzeige = oneOf(v.anzeige, ['pegel', 'zusatz', 'zuwachs'] as const);
 				readRx(v, n);
 				wind.noise = n;
+			} else if (k === 'laermGrenze') {
+				// Lärmgrenzen für den Optimierer (seit 12/2026); fehlt = aus
+				if (!isObj(v)) throw new ShareError('Ungültige Lärmgrenzen im Link.');
+				const g = { ...DEFAULT_NOISE_LIMIT };
+				for (const b of ['siedlungAn', 'higAn'] as const)
+					if (v[b] !== undefined) {
+						if (typeof v[b] !== 'boolean') throw new ShareError('Ungültiger Wert im Link.');
+						g[b] = v[b] as boolean;
+					}
+				if (v.siedlung !== undefined) g.siedlung = num(v.siedlung, 20, 80);
+				if (v.hig !== undefined) g.hig = num(v.hig, 20, 80);
+				wind.laermGrenze = g;
 			} else if (k === 'shadow') {
 				if (!isObj(v)) throw new ShareError('Ungültige Schatteneinstellungen im Link.');
 				wind.shadow = { ...DEFAULT_SHADOW, anzeige: v.anzeige === undefined ? DEFAULT_SHADOW.anzeige : oneOf(v.anzeige, ['stunden', 'minTag'] as const) };

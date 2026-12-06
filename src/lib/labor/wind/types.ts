@@ -85,8 +85,10 @@ export interface WindSettings {
 	seed: number;
 	/** Gewählte Flächen auf gewidmete Windkraftzonen zuschneiden (flaechenlabor.json `fest` Schlüssel `zonen`); fehlt = aus */
 	zonen?: boolean;
-	/** Reiter „Lärm“ (nur Anzeige, wirkt nicht auf die Platzierung) */
+	/** Reiter „Lärm“: Anzeige; Wind, Gelände und Bestand gelten auch für die Lärmgrenzen */
 	noise?: NoiseSettings;
+	/** Lärmgrenzen als Nebenbedingung des Optimierers (fehlt = aus) */
+	laermGrenze?: NoiseLimitSettings;
 	/** Reiter „Schatten“ (nur Anzeige) */
 	shadow?: ShadowSettings;
 }
@@ -111,6 +113,38 @@ export interface NoiseSettings {
 }
 
 export type RxAnsicht = 'feld' | 'quellen';
+
+/** Höchstpegel an Siedlung bzw. Häusern im Grünen (dB(A)), je an/aus */
+export interface NoiseLimitSettings {
+	siedlungAn: boolean;
+	siedlung: number;
+	higAn: boolean;
+	hig: number;
+}
+export const DEFAULT_NOISE_LIMIT: NoiseLimitSettings = { siedlungAn: false, siedlung: 40, higAn: false, hig: 45 };
+
+/** Lärm an Siedlung/HiG in der Bewertung (wie Reiter „Lärm“, nur Quellzellen in Reichweite) */
+export interface NoiseEval {
+	/** höchster Pegel je Kategorie (dB(A)), null ohne Empfänger mit Beitrag */
+	siedlung: number | null;
+	hig: number | null;
+	/** Grenzen (null = aus) */
+	limS: number | null;
+	limH: number | null;
+	/** Grenze bindet: Höchstpegel höchstens 0,5 dB darunter (oder darüber) */
+	bindS: boolean;
+	bindH: boolean;
+	/** Empfängerzellen über der Grenze */
+	overS: number;
+	overH: number;
+	/** Nur Optimierer: abgelehnte Schritte wegen der Grenze */
+	rejectS?: number;
+	rejectH?: number;
+	/** Grenze schon durch fixierte Anlagen/Bestand überschritten (dort toleriert) */
+	fixedOver?: boolean;
+	/** Zahl der Empfängerzellen */
+	cells: number;
+}
 
 /** Kennzahlen auf Siedlung und Häusern im Grünen (Quellen aus flaechenlabor.tif) */
 export interface ImpactRx {
@@ -229,6 +263,8 @@ export interface Evaluation {
 	mwPerKm2: number;
 	areaKm2: number;
 	economy: EconomyResult | null;
+	/** Lärm an Siedlung/HiG (fehlt ohne Quellzellen) */
+	noise?: NoiseEval;
 	/** Neues Bild der zulässigen Fläche, nur wenn sich die Maske geändert hat */
 	pieces?: { corners: [number, number][]; width: number; height: number; rgba: Uint8ClampedArray }[];
 	mainDirDeg?: number;

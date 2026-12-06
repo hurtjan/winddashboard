@@ -180,6 +180,23 @@ function specTable(): Float64Array {
 	return specTab;
 }
 
+/** spectralFactor(d) aus der Tabelle (wie im Feld). */
+export function specAt(d: number): number {
+	const tab = specTable();
+	const tmax = tab.length - 2;
+	const t = d < tmax ? d : tmax;
+	const i0 = t | 0;
+	return tab[i0] + (tab[i0 + 1] - tab[i0]) * (t - i0);
+}
+
+/** Spektrum nach Luftdämpfung und anteiliger Abschirmung (Anteil frac, mittlerer Umweg zz), wie im Feld. */
+export function shieldedSpec(d: number, frac: number, zz: number): number {
+	if (!(frac > 1e-6)) return specAt(d);
+	let e = 0;
+	for (let b = 0; b < NB; b++) e += SPEC_LIN[b] * Math.exp(K_ATM[b] * d) * 10 ** ((-frac * barrierExtra(zz, b)) / 10);
+	return e;
+}
+
 /**
  * Umweg je Anlage auf einem groben Gitter (Faktor f zum Feldgitter), −1 = freie Sicht.
  * Auf dem Feldgitter werden der Anteil abgeschirmter Ecken und deren mittlerer

@@ -5,7 +5,7 @@
 	import { toLambert, toLonLat } from '../core/grid';
 	import type { LaborClient } from '../worker/client';
 	import type { LaborState } from '../state.svelte';
-	import { existingKey, type Evaluation, type Turbine, type WindInfo } from '../wind/types';
+	import { existingKey, DEFAULT_NOISE, DEFAULT_NOISE_LIMIT, type Evaluation, type NoiseLimitSettings, type Turbine, type WindInfo } from '../wind/types';
 	import * as L from './mapLayers';
 	import { drawPolygon, type DrawCtl } from './draw';
 	import { device, fromTouch, defaultBudgetMs } from './device.svelte';
@@ -387,9 +387,10 @@
 	}
 
 	$effect(() => {
-		// Lärm/Schatten sind nur Anzeige: deren Einstellungen lösen keine neue Ertragsrechnung aus
-		const { noise: _n, shadow: _s, ...rest } = st.wind;
-		JSON.stringify(rest);
+		// Lärm/Schatten-Anzeige löst keine neue Ertragsrechnung aus; Wind, Gelände und
+		// Bestand des Lärms schon (Höchstpegel an Siedlung/HiG und Lärmgrenzen)
+		const { noise: n, shadow: _s, ...rest } = st.wind;
+		JSON.stringify([rest, n?.ws, n?.gelaende, n?.bestand]);
 		if (!optimizing) evaluate();
 	});
 
@@ -1484,6 +1485,7 @@
 			<small>Turm mindestens so weit innerhalb der (ggf. auf Zonen zugeschnittenen) Fläche; gilt für Optimierer und Setzen. Der Randstreifen ist blass.</small>
 		</label>
 		<label class="chk"><input type="checkbox" bind:checked={st.wind.rotorInside} /> ganzer Rotor in der Fläche (sonst nur der Turm)</label>
+		{@render secLaermGrenze()}
 		<label class="row">
 			Nachlaufmodell
 			<select bind:value={st.wind.wake}>
@@ -1599,6 +1601,34 @@
 	{/if}
 {/snippet}
 
+{#snippet secLaermGrenze()}
+	{@const lg = st.wind.laermGrenze ?? DEFAULT_NOISE_LIMIT}
+	{@const nz = st.wind.noise ?? DEFAULT_NOISE}
+	{@const setLg = (p: Partial<NoiseLimitSettings>) => (st.wind.laermGrenze = { ...lg, ...p })}
+	<div class="lgrenze">
+		<div class="lgt">Lärmgrenzen (Optimierer)</div>
+		{#each [['siedlungAn', 'siedlung', 'Siedlung'], ['higAn', 'hig', 'Häuser im Grünen']] as const as [an, k, label] (k)}
+			<div class="lrow2">
+				<label class="chk"><input type="checkbox" checked={lg[an]} onchange={(e) => setLg({ [an]: (e.currentTarget as HTMLInputElement).checked })} /> {label} höchstens</label>
+				<input class="num" type="number" min="25" max="60" step="1" value={lg[k]} disabled={!lg[an]} aria-label="{label}: Grenze in dB(A)" onchange={(e) => setLg({ [k]: Math.min(60, Math.max(25, +(e.currentTarget as HTMLInputElement).value || 40)) })} /> dB(A)
+			</div>
+		{/each}
+		<small>Gerechnet wie im Reiter „Lärm“ auf den Quellzellen (Wind {nz.ws} m/s, Gelände {nz.gelaende ? 'an' : 'aus'}, Bestand {nz.bestand ? 'eingerechnet' : 'nicht eingerechnet'}). Der Optimierer nimmt nur Belegungen, die die Grenzen einhalten; wo fixierte Anlagen oder der Bestand sie schon überschreiten, darf es dort nicht lauter werden.</small>
+	</div>
+{/snippet}
+
+{#snippet secNoiseRows()}
+	{#if ev?.noise}
+		{@const nz = ev.noise}
+		{#each [['Siedlung', nz.siedlung, nz.limS, nz.bindS, nz.overS], ['Häuser im Grünen', nz.hig, nz.limH, nz.bindH, nz.overH]] as const as [label, v, lim, bind, over] (label)}
+			<tr class:bind={bind} class:over={over > 0 && lim != null}>
+				<td title="höchster Pegel auf den Quellzellen (wie Reiter „Lärm“)">Lärm max. {label}</td>
+				<td>{v == null ? '–' : `${fmt(v, 1)} dB(A)`}{#if lim != null}<br /><small>Grenze {lim}{over > 0 ? ' · überschritten' : bind ? ' · bindet' : ''}</small>{/if}</td>
+			</tr>
+		{/each}
+	{/if}
+{/snippet}
+
 {#snippet secSumme()}
 	{#if ev}
 	<section>
@@ -1613,6 +1643,7 @@
 				<tr><td>Dichte</td><td>{fmt(ev.mwPerKm2)} MW/km²</td></tr>
 				{#if ev.economy}<tr><td>Kostendeckung</td><td>{fmt(ev.economy.coverage, 2)}</td></tr>
 					<tr><td title="Ertragswert minus Kosten, in Anlagen-Äquivalenten">Überschuss</td><td>{fmt(ev.economy.surplus, 1)} Anlagen</td></tr>{/if}
+					{@render secNoiseRows()}
 			</tbody>
 		</table>
 		<p class="small muted">
@@ -1857,6 +1888,40 @@
 {/if}
 
 <style>
+	.lgrenze {
+		margin: 0.5rem 0;
+		padding: 0.4rem 0.5rem;
+		border: 1px solid #e2e8f0;
+		border-radius: 8px;
+	}
+	.lgt {
+		font-size: 12px;
+		font-weight: 600;
+		color: #1e3689;
+		margin-bottom: 0.2rem;
+	}
+	.lrow2 {
+		display: flex;
+		align-items: center;
+		gap: 0.3rem;
+		font-size: 12px;
+	}
+	.lrow2 .chk {
+		flex: 1;
+	}
+	.lrow2 .num {
+		width: 3.6rem;
+		padding: 0.05rem 0.25rem;
+		border: 1px solid #cbd5e1;
+		border-radius: 6px;
+		font-size: 12px;
+	}
+	tr.bind td {
+		color: #92400e;
+	}
+	tr.over td {
+		color: #b91c1c;
+	}
 	/* Lage und Kartenstil kommen aus LaborApp (.body :global(aside)) */
 	/* Desktop: Leisten einklappbar wie im Flächenlabor (Breiten aus LaborApp) */
 	.fold {

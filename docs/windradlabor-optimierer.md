@@ -74,3 +74,46 @@ Kandidaten des Optimierers und – als Fangregel – beim Setzen und Ziehen von
 Hand (Grund „zu nah am Flächenrand“; mit „Abstände beim Setzen erzwingen“
 rastet die Anlage dort nicht ein). Der Randstreifen wird auf der Karte blass
 gezeichnet. Teilen-Link: Feld `edgeMarginM` (fehlt = 0).
+
+## Lärmgrenzen als Nebenbedingung
+
+„Regeln → Lärmgrenzen (Optimierer)“: höchster Pegel an **Siedlung** und an
+**Häusern im Grünen**, je an/aus (Vorgabe aus; Vorschlagswerte 40 bzw.
+45 dB(A); Feld `laermGrenze` im Szenario und Teilen-Link, fehlt = aus).
+
+Gerechnet wie im Reiter „Lärm“ (`impact/limit.ts`, Formeln aus `noise.ts`):
+Interimsverfahren, Schallleistung beim Wind der Lärm-Einstellungen,
+Empfänger 5 m über Grund auf den Quellzellen Siedlung/HiG (Bits wie in der
+Quellen-Ansicht, mit den Edits des Flächenlabors), Geländeabschirmung, wenn
+im Lärm-Reiter an (Umweg über die höchste Geländekante auf dem
+100-m-Knotengitter, bilinear auf die 25-m-Zellen wie `noiseField`), Bestand
+mit Ersatzwerten, wenn dort eingerechnet. Reichweite wie im Feld (eigene
+Anlagen 10 km, Bestand 5 km); berücksichtigt werden Empfänger im Feldgitter
+(Arbeitsgebiet + 2 km) bis 10 km um die gewählten Flächen.
+
+Rechnung: Je Anlage wird ihr Beitrag (Energie) an allen Empfängerzellen in
+Reichweite einmal als dünnes Feld berechnet (Empfänger in 1-km-Eimern) und
+in einer Summe je Empfänger inkrementell addiert/abgezogen; ein Zähler hält
+die Zahl der Empfänger über der Grenze. Hinzufügen, Verschieben und Springen
+im Optimierer werden verworfen, sobald der Zähler > 0 ist. Den Umweg je
+Knoten merkt sich das Modell je auf 100 m gerundeter Anlagenposition; die
+Schlussprüfung rechnet die Abschirmung von der genauen Position (deckt sich
+mit dem Lärm-Reiter) und entfernt notfalls die Anlage mit dem größten Anteil
+an Überschreitungen. Mit Gelände kann das Ergebnis daher knapp unter der
+Grenze liegen.
+
+Wo fixierte Anlagen oder der Bestand eine Grenze schon allein überschreiten,
+gilt dort deren Pegel + 0,1 dB als Grenze (die fixierten Anlagen bleiben
+stehen, der Optimierer macht es nicht lauter).
+
+Anzeige: „Ergebnis → Summe“ zeigt den höchsten Pegel je Kategorie (immer,
+wenn es Quellzellen gibt), mit Grenze und „bindet“ (Höchstpegel ≤ 0,5 dB
+unter der Grenze) bzw. „überschritten“ (z. B. nach Setzen von Hand); das
+Protokoll des Optimierers nennt die bindende Grenze.
+
+Laufzeit (Test `noiselimit.test.ts`, kompakte Fläche, Dorf 500 m daneben,
+Budget 1,5 s): ohne Gelände 1,6 s, mit Gelände 1,7 s (Optimierer hält das
+Budget bis auf die Schlussprüfung). Im Browser (Parndorf, 64 km², Budget
+8 s): 10,9 s mit Grenzen gegen 11,0 s ohne; im Abkühlen 3.287 statt 4.175
+Schritte. Ergebnis dort: 18 statt 19 Anlagen, Siedlung 40,0 statt
+41,1 dB(A), Überschuss 12,8 statt 13,9.

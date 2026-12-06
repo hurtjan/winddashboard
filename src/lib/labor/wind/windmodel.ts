@@ -43,7 +43,10 @@ import type {
 	WindSettings,
 	OptimizeStep
 } from './types';
-import { existingKey } from './types';
+import { existingKey, DEFAULT_NOISE, DEFAULT_NOISE_LIMIT, type NoiseEval } from './types';
+import { ImpactModel, EXISTING, EX_NOISE_DMAX, NOISE_CELL } from './impact/field';
+import { lwaAt, NOISE_DMAX } from './impact/noise';
+import { NoiseLimitModel, NoiseState, FIXED_TOL, type NoiseContrib } from './impact/limit';
 
 const NS = 36;
 const SUB = 3;
@@ -108,6 +111,9 @@ export class WindModel {
 	private rotorD2: Float32Array | null = null;
 	private cache = new Map<string, unknown>();
 	private lastMaskKey = '';
+	private impactM: ImpactModel | null = null;
+	/** Lärmgrenzen während eines Optimierungslaufs (Grenzen mit Toleranz für fixe Anlagen, Zähler) */
+	private noiseRun: NoiseRun | null = null;
 
 	private constructor(private area: AreaModel) {}
 
@@ -675,8 +681,136 @@ export class WindModel {
 	}
 
 	// --- Bewertung ---------------------------------------------------------
-	private newLayout(s: WindSettings): Layout {
-		return new Layout(this, s, this.dirs(s));
+	/** Neue Anordnung; im Optimierungslauf mit Lärmgrenzen (noise = false: nie) */
+	private newLayout(s: WindSettings, noise = true): Layout {
+		const run = noise ? this.noiseRun : null;
+		return new Layout(this, s, this.dirs(s), run ? { st: new NoiseState(run.m, run.cap), of: run.of, run } : null);
+	}
+
+	// --- Lärmgrenzen ----------------------------------------------------------
+	/**
+	 * Lärm an Siedlung/HiG wie im Reiter „Lärm“ (null ohne Quellzellen). Nur
+	 * Empfänger bis 10 km um die gewählten Flächen.
+	 */
+	noiseModel(s: WindSettings): NoiseLimitModel | null {
+		const src = this.area.rxSource?.();
+		if (!src) return null;
+		const n = s.noise ?? DEFAULT_NOISE;
+		const lg = s.laermGrenze ?? DEFAULT_NOISE_LIMIT;
+		const limits = { siedlung: lg.siedlungAn ? lg.siedlung : null, hig: lg.higAn ? lg.hig : null };
+		const key = `nlm|${src.sig}|${n.gelaende}|${JSON.stringify(limits)}`;
+		if (this.cache.has(key)) return this.cache.get(key) as NoiseLimitModel | null;
+		this.impactM ??= new ImpactModel(this.area, (x, y) => this.heightAt(x, y));
+		const rx = this.impactM.receptors(NOISE_CELL);
+		let m: NoiseLimitModel | null = null;
+		if (rx) {
+			const { x0, y0, x1, y1 } = this.selBox;
+			const [bx0, by1] = this.area.toXY(x0, y0);
+			const [bx1, by0] = this.area.toXY(x1, y1);
+			m = new NoiseLimitModel(rx.g, rx, (x, y) => this.heightAt(x, y), limits, { gelaende: n.gelaende, box: [bx0, by0, bx1, by1] });
+		}
+		// alte Modelle (andere Grenzen) verwerfen, Beitrags-Caches sind groß
+		for (const k of [...this.cache.keys()]) if (k.startsWith('nlm|')) this.cache.delete(k);
+		this.cache.set(key, m);
+		return m;
+	}
+
+	/** Beitrag einer Anlage zum Lärm (Bestand nur, wenn im Lärm-Reiter eingerechnet) */
+	noiseContrib(m: NoiseLimitModel, t: Turbine, s: WindSettings, exact = false): NoiseContrib | null {
+		const n = s.noise ?? DEFAULT_NOISE;
+		if (t.existing) return n.bestand ? m.contrib({ x: t.x, y: t.y, hub: EXISTING.hubM, lw: EXISTING.lwa, dmax: EX_NOISE_DMAX }, exact) : null;
+		return m.contrib({ x: t.x, y: t.y, hub: HUB, lw: lwaAt(n.ws), dmax: NOISE_DMAX }, exact);
+	}
+
+	/**
+	 * Schlussprüfung mit Abschirmung von der genauen Anlagenposition (wie der
+	 * Lärm-Reiter): solange eine Grenze überschritten ist, die freie Anlage mit
+	 * dem größten Anteil an den Überschreitungen entfernen.
+	 */
+	private exactNoiseFix(L: Layout, s: WindSettings) {
+		const run = this.noiseRun;
+		if (!run) return;
+		for (;;) {
+			const st = new NoiseState(run.m, run.cap);
+			const cs = L.t.map((t) => this.noiseContrib(run.m, t, s, true));
+			for (const c of cs) st.apply(c, 1);
+			if (!st.over) return;
+			let best = -1, bv = 0;
+			for (let i = 0; i < L.n; i++) {
+				const t = L.t[i], c = cs[i];
+				if (t.existing || t.locked || !c) continue;
+				let v = 0;
+				for (let q = 0; q < c.ids.length; q++) if (st.E[c.ids[q]] > st.cap[c.ids[q]]) v += c.e[q];
+				if (v > bv) (bv = v), (best = i);
+			}
+			if (best < 0) return;
+			L.remove(best);
+		}
+	}
+
+	/** Lärmkennzahlen einer Anordnung (aus dem Lauf, sonst neu summiert) */
+	private noiseEval(L: Layout, s: WindSettings): NoiseEval | undefined {
+		const m = this.noiseModel(s);
+		if (!m || !m.n) return undefined;
+		let st = L.noiseState();
+		if (!st) {
+			st = new NoiseState(m);
+			for (const t of L.t) st.apply(this.noiseContrib(m, t, s), 1);
+		}
+		const mx = st.maxDb();
+		const { siedlung: limS, hig: limH } = m.limits;
+		const run = L.noiseRun();
+		return {
+			siedlung: mx.siedlung,
+			hig: mx.hig,
+			limS,
+			limH,
+			bindS: limS != null && mx.siedlung != null && mx.siedlung >= limS - 0.5,
+			bindH: limH != null && mx.hig != null && mx.hig >= limH - 0.5,
+			overS: st.overS,
+			overH: st.overH,
+			rejectS: run?.rejS,
+			rejectH: run?.rejH,
+			fixedOver: run?.fixedOver,
+			cells: m.n
+		};
+	}
+
+	/** Lauf vorbereiten: Grenzen, wo fixierte Anlagen/Bestand sie schon überschreiten, um 0,1 dB über deren Pegel */
+	private startNoiseRun(s: WindSettings, fixed: Turbine[]) {
+		this.noiseRun = null;
+		const m = this.noiseModel(s);
+		if (!m || !m.active || !m.n) return;
+		const st0 = new NoiseState(m);
+		for (const t of fixed) st0.apply(this.noiseContrib(m, t, s), 1);
+		const cap = m.capLim.slice();
+		let fixedOver = false;
+		for (let k = 0; k < cap.length; k++)
+			if (st0.E[k] > cap[k]) {
+				cap[k] = st0.E[k] * FIXED_TOL;
+				fixedOver = true;
+			}
+		this.noiseRun = { m, cap, of: (t) => this.noiseContrib(m, t, s), rejS: 0, rejH: 0, fixedOver };
+	}
+
+	/** Freie Anlagen entfernen, bis die Lärmgrenzen halten (die mit der größten Entlastung zuerst). */
+	private repairNoise(L: Layout) {
+		while (!L.noiseOk(false)) {
+			let best = -1, bo = Infinity;
+			for (let i = 0; i < L.n; i++) {
+				const t = L.t[i];
+				if (t.existing || t.locked) continue;
+				L.remove(i);
+				const o = L.noiseOver();
+				L.insertAt(i, t);
+				if (o < bo) {
+					bo = o;
+					best = i;
+				}
+			}
+			if (best < 0) return;
+			L.remove(best);
+		}
 	}
 
 	/** Standortdaten für das Layout (Atlas, Gelände, Normierung). */
@@ -708,7 +842,7 @@ export class WindModel {
 	}
 
 	evaluate(turbines: Turbine[], s: WindSettings, withEconomy = true): Evaluation {
-		const L = this.newLayout(s);
+		const L = this.newLayout(s, false);
 		const all = this.withExisting(turbines, s);
 		for (const t of all) L.add(t);
 		const ev = this.summarize(L, s, withEconomy);
@@ -776,6 +910,7 @@ export class WindModel {
 			economy: null
 		};
 		if (withEconomy && s.economy && count) ev.economy = this.economy(L, s);
+		if (withEconomy) ev.noise = this.noiseEval(L, s);
 		return ev;
 	}
 
@@ -899,7 +1034,13 @@ export class WindModel {
 			const pk = this.parks(own, s.economy.parkDistM);
 			mid += ` · Überschuss ${f(this.surplus(this.ownNet(L), own.length, pk.parks, s.economy), 1)} Anlagen`;
 		}
-		return `${prefix}: ${n} Anlage${n === 1 ? '' : 'n'} · ${mid} · ${f(km2 > 0 ? (n * RATED_MW) / km2 : 0, 1)} MW/km²`;
+		let tail = '';
+		if (L.noiseRun()) {
+			const ne = this.noiseEval(L, s);
+			const b = [ne?.bindS ? `Siedlung ${f(ne.siedlung!, 1)} dB(A)` : '', ne?.bindH ? `Häuser im Grünen ${f(ne.hig!, 1)} dB(A)` : ''].filter(Boolean);
+			tail = b.length ? ` · Lärmgrenze bindet: ${b.join(', ')}` : ' · Lärmgrenzen nicht bindend';
+		}
+		return `${prefix}: ${n} Anlage${n === 1 ? '' : 'n'} · ${mid} · ${f(km2 > 0 ? (n * RATED_MW) / km2 : 0, 1)} MW/km²${tail}`;
 	}
 
 	/** Liegt Anlage i näher als parkDist an einer anderen eigenen Anlage? */
@@ -947,7 +1088,7 @@ export class WindModel {
 
 	/** Grenzertrag je eigener Anlage (Anteil des freien Bruttoertrags), in Reihenfolge der Eingabe. */
 	marginalShares(turbines: Turbine[], s: WindSettings): number[] {
-		const L = this.newLayout(s);
+		const L = this.newLayout(s, false);
 		for (const t of this.withExisting(turbines, s)) L.add(t);
 		const out: number[] = [];
 		for (const t of turbines) {
@@ -1244,6 +1385,25 @@ export class WindModel {
 		const dirs = this.dirs(s);
 		const rng = mulberry32(s.seed >>> 0 || 1);
 		const fixed = this.withExisting(start.filter((t) => t.locked || t.existing), s);
+		this.startNoiseRun(s, fixed);
+		try {
+			await this.optimizeRun(start, s, budgetMs, h, step, t0, dirs, rng, fixed);
+		} finally {
+			this.noiseRun = null;
+		}
+	}
+
+	private async optimizeRun(
+		start: Turbine[],
+		s: WindSettings,
+		budgetMs: number,
+		h: { aborted: () => boolean; tick: () => Promise<void>; progress: (p: OptimizeProgress) => void },
+		step: OptimizeStep,
+		t0: number,
+		dirs: Dirs,
+		rng: () => number,
+		fixed: Turbine[]
+	) {
 		const cand = this.candidates(s);
 		const w = this.area.w;
 		const candXY = (k: number): [number, number] => {
@@ -1335,7 +1495,11 @@ export class WindModel {
 		const currentLayout = (): Layout => {
 			const L = this.newLayout(s);
 			for (const t of fixed) L.add(t);
-			for (const t of current) if (!this.siteReason(t.x, t.y, s, true) && fits(L, t.x, t.y)) L.add(t);
+			for (const t of current)
+				if (!this.siteReason(t.x, t.y, s, true) && fits(L, t.x, t.y)) {
+					const i = L.add(t);
+					if (!L.noiseOk(false)) L.remove(i);
+				}
 			return L;
 		};
 
@@ -1348,6 +1512,8 @@ export class WindModel {
 		const finish = (ts: Turbine[]): Layout => {
 			const B = this.newLayout(s);
 			for (const t of ts) if (t.existing || t.locked || !this.siteReason(t.x, t.y, s, true)) B.add(t);
+			this.repairNoise(B);
+			this.exactNoiseFix(B, s);
 			this.prune(B, s);
 			return B;
 		};
@@ -1616,6 +1782,8 @@ class Layout {
 	meanWs: number[] = [];
 	shelter: number[] = [];
 	private ops = 0;
+	/** Lärmbeitrag je Anlage (nur mit Lärmgrenzen im Lauf) */
+	private nc: (NoiseContrib | null)[] = [];
 	private wakeFn: (x: number, r2: number, ct: number) => number;
 	/** Lineare Überlagerung (Option), sonst Quadratsumme (Vorgabe) */
 	private lin: boolean;
@@ -1623,7 +1791,8 @@ class Layout {
 	constructor(
 		private m: WindModel,
 		private s: WindSettings,
-		private dirs: Dirs
+		private dirs: Dirs,
+		private nz: { st: NoiseState; of: (t: Turbine) => NoiseContrib | null; run: NoiseRun } | null = null
 	) {
 		const ti = s.ti;
 		this.lin = s.superposition === 'linear';
@@ -1631,7 +1800,8 @@ class Layout {
 	}
 
 	clone(): Layout {
-		const c = new Layout(this.m, this.s, this.dirs);
+		const c = new Layout(this.m, this.s, this.dirs, this.nz ? { ...this.nz, st: this.nz.st.clone() } : null);
+		c.nc = this.nc.slice();
 		c.t = this.t.map((t) => ({ ...t }));
 		c.n = this.n;
 		c.z = [...this.z];
@@ -1686,6 +1856,10 @@ class Layout {
 		this.t[i] = { ...t };
 		this.load(i);
 		this.def[i] = new Float64Array(ND * NB);
+		if (this.nz) {
+			this.nc[i] = this.nz.of(this.t[i]);
+			this.nz.st.apply(this.nc[i], 1);
+		}
 		for (let j = 0; j < i; j++) {
 			this.pair(j, i, 1);
 			this.pair(i, j, 1);
@@ -1714,6 +1888,7 @@ class Layout {
 		sw(this.def);
 		sw(this.meanWs);
 		sw(this.shelter);
+		sw(this.nc);
 	}
 
 	remove(i: number) {
@@ -1721,6 +1896,7 @@ class Layout {
 			if (j === i) continue;
 			this.pair(i, j, -1);
 		}
+		if (this.nz) this.nz.st.apply(this.nc[i], -1);
 		const last = this.n - 1;
 		if (i !== last) this.swap(i, last);
 		this.n--;
@@ -1732,6 +1908,7 @@ class Layout {
 		this.def.length = this.n;
 		this.meanWs.length = this.n;
 		this.shelter.length = this.n;
+		this.nc.length = this.n;
 		this.ops++;
 	}
 
@@ -1739,6 +1916,11 @@ class Layout {
 		for (let j = 0; j < this.n; j++) if (j !== i) this.pair(i, j, -1);
 		this.t[i].x = x;
 		this.t[i].y = y;
+		if (this.nz) {
+			this.nz.st.apply(this.nc[i], -1);
+			this.nc[i] = this.nz.of(this.t[i]);
+			this.nz.st.apply(this.nc[i], 1);
+		}
 		this.load(i);
 		this.def[i].fill(0);
 		for (let j = 0; j < this.n; j++) {
@@ -1753,15 +1935,37 @@ class Layout {
 		return this.ops;
 	}
 
-	/** Lärmgrenzen eingehalten (immer wahr ohne Grenzen) */
-	noiseOk(): boolean {
-		return true;
+	/** Lärmgrenzen eingehalten (immer wahr ohne Grenzen); count: Ablehnung je Kategorie zählen */
+	noiseOk(count = true): boolean {
+		if (!this.nz) return true;
+		const st = this.nz.st;
+		if (!st.over) return true;
+		if (count) {
+			if (st.overS) this.nz.run.rejS++;
+			if (st.overH) this.nz.run.rejH++;
+		}
+		return false;
+	}
+	noiseOver(): number {
+		return this.nz ? this.nz.st.over : 0;
+	}
+	noiseState(): NoiseState | null {
+		return this.nz?.st ?? null;
+	}
+	noiseRun(): NoiseRun | null {
+		return this.nz?.run ?? null;
 	}
 
 	/** Alle Defizite neu (gegen Rundungsfehler der Subtraktion). */
 	rebuild() {
 		for (let i = 0; i < this.n; i++) this.def[i].fill(0);
 		for (let i = 0; i < this.n; i++) for (let j = 0; j < this.n; j++) if (i !== j) this.pair(j, i, 1);
+		if (this.nz) {
+			const st = this.nz.st;
+			st.E.fill(0);
+			st.overS = st.overH = 0;
+			for (let i = 0; i < this.n; i++) st.apply(this.nc[i], 1);
+		}
 		this.ops = 0;
 	}
 
@@ -1820,6 +2024,15 @@ function mulberry32(a: number) {
 function gauss(r: () => number) {
 	const u = Math.max(1e-12, r());
 	return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * r());
+}
+
+interface NoiseRun {
+	m: NoiseLimitModel;
+	cap: Float64Array;
+	of: (t: Turbine) => NoiseContrib | null;
+	rejS: number;
+	rejH: number;
+	fixedOver: boolean;
 }
 
 export type { Dirs };

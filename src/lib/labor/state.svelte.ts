@@ -5,7 +5,7 @@
  */
 import type { CellRect } from './core/grid';
 import type { Edit, FamilyKey, Params } from './core/model';
-import { DEFAULT_NOISE, DEFAULT_SHADOW, type Turbine, type WindSettings } from './wind/types';
+import { DEFAULT_NOISE, DEFAULT_NOISE_LIMIT, DEFAULT_SHADOW, type Turbine, type WindSettings } from './wind/types';
 
 export type Stage = 'select' | 'area' | 'wind';
 
@@ -53,6 +53,7 @@ export function defaultWindSettings(): WindSettings {
 		seed: 1,
 		zonen: false,
 		noise: { ...DEFAULT_NOISE },
+		laermGrenze: { ...DEFAULT_NOISE_LIMIT },
 		shadow: { ...DEFAULT_SHADOW }
 	};
 }
