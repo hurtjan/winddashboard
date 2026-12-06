@@ -1,6 +1,6 @@
 import type { CellRect, LaborMeta } from '../core/grid';
 import type { ComputeResult, Edit, Params, PickSourceHit, Piece } from '../core/model';
-import type { OptimizeStep, Turbine, WindSettings, Evaluation, OptimizeProgress, WindInfo, ImpactKind, ImpactField, ImpactAt, NoiseSettings, ShadowSettings, ExistingSel, ZoneInfo } from '../wind/types';
+import type { PatternResult, OptimizeStep, Turbine, WindSettings, Evaluation, OptimizeProgress, WindInfo, ImpactKind, ImpactField, ImpactAt, NoiseSettings, ShadowSettings, ExistingSel, ZoneInfo } from '../wind/types';
 
 export type Request =
 	| { type: 'init'; job: number; tifUrl: string; metaUrl: string }
@@ -14,6 +14,10 @@ export type Request =
 	| { type: 'wind-eval'; job: number; turbines: Turbine[]; settings: WindSettings }
 	/** alts: Zahl der Lösungen (1–3); weitere kommen als `alternatives` im letzten Fortschritt */
 	| { type: 'wind-optimize'; job: number; turbines: Turbine[]; settings: WindSettings; budgetMs: number; step?: OptimizeStep; alts?: number }
+	/** Bewertung einer gespeicherten Variante (Kennzahlen; ändert die Anzeige nicht) */
+	| { type: 'wind-metrics'; job: number; turbines: Turbine[]; settings: WindSettings }
+	/** Platzierung nach Muster (regelmäßiges Raster, ohne Optimierung) */
+	| { type: 'wind-pattern'; job: number; turbines: Turbine[]; settings: WindSettings }
 	/** Windkarte (Global Wind Atlas 150 m) als Bild: mittlere Geschwindigkeit oder Bruttovolllaststunden */
 	| { type: 'wind-layer'; job: number; mode: 'ms' | 'flh' }
 	/** Wind an einem Punkt (EPSG:31287) für die Anzeige unter der Maus */
@@ -46,6 +50,8 @@ export type Response =
 	| { type: 'wind-ready'; job: number; info: WindInfo }
 	| { type: 'wind-eval'; job: number; eval: Evaluation }
 	| { type: 'wind-progress'; job: number; progress: OptimizeProgress }
+	| { type: 'wind-pattern'; job: number; result: PatternResult }
+	| { type: 'wind-metrics'; job: number; eval: Evaluation }
 	| { type: 'wind-layer'; job: number; pieces: Piece[]; min: number; max: number }
 	| { type: 'wind-at'; job: number; ws: number | null; flh: number | null }
 	/** field = null: abgebrochen (neuerer Auftrag) */

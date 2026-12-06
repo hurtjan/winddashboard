@@ -196,6 +196,8 @@ describe('share', () => {
 		const d = await decodeShare(await encodeShare(s), 25);
 		expect(d.wind.edgeMarginM).toBe(150);
 		expect(d.wind.laermGrenze).toEqual(s.wind.laermGrenze);
+		s.wind.muster = { along: 860, across: null, angle: 45, stagger: false, unit: 'm' };
+		expect((await decodeShare(await encodeShare(s), 25)).wind.muster).toEqual(s.wind.muster);
 		const o = compact(s);
 		(o.w as Record<string, unknown>).laermGrenze = { siedlungAn: 'ja' };
 		expect(() => expand(o, 25)).toThrow(ShareError);

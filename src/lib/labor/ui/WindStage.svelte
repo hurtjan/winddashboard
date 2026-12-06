@@ -5,7 +5,7 @@
 	import { toLambert, toLonLat } from '../core/grid';
 	import type { LaborClient } from '../worker/client';
 	import type { LaborState } from '../state.svelte';
-	import { existingKey, DEFAULT_NOISE, DEFAULT_NOISE_LIMIT, type Evaluation, type NoiseLimitSettings, type Turbine, type WindInfo } from '../wind/types';
+	import { existingKey, DEFAULT_NOISE, DEFAULT_NOISE_LIMIT, DEFAULT_PATTERN, type PatternSettings, type Evaluation, type NoiseLimitSettings, type Turbine, type WindInfo } from '../wind/types';
 	import * as L from './mapLayers';
 	import { drawPolygon, type DrawCtl } from './draw';
 	import { device, fromTouch, defaultBudgetMs } from './device.svelte';
@@ -1140,7 +1140,7 @@
 		try {
 			for (const v of st.variants) {
 				if (v.metrics) continue;
-				const r = await client.request({ type: 'wind-eval', turbines: v.turbines.map((t) => ({ ...t })), settings: $state.snapshot(st.wind) }, 'wind-eval');
+				const r = await client.request({ type: 'wind-metrics', turbines: v.turbines.map((t) => ({ ...t })), settings: $state.snapshot(st.wind) }, 'wind-metrics');
 				st.variants = st.variants.map((x) => (x.id === v.id ? { ...x, metrics: metricsOf(r.eval) } : x));
 			}
 		} finally {
@@ -1155,6 +1155,42 @@
 		const a = st.variants.find((v) => v.id === st.activeVariant);
 		return a ? !sameTurbines(a.turbines, st.turbines) : false;
 	});
+
+	// --- Muster setzen ------------------------------------------------------
+	/** Vorgaben des Musters aus der Abstandsregel (wie WindModel.patternDefaults) */
+	const patDef = $derived.by(() => {
+		const w = st.wind;
+		if (w.freeSpacing) return { along: Math.max(5 * D, w.minSpacingD * D), across: Math.max(3 * D, w.minSpacingD * D), angle: mainDeg };
+		if ((w.spacingRule ?? 'rose') === 'rose' && spacingW)
+			return {
+				along: requiredDistance(spacingW, mainDeg, w.spacingAcross * D, w.spacingAlong * D),
+				across: requiredDistance(spacingW, mainDeg + 90, w.spacingAcross * D, w.spacingAlong * D),
+				angle: mainDeg
+			};
+		return { along: w.spacingAlong * D, across: w.spacingAcross * D, angle: mainDeg };
+	});
+	function setMuster(p: Partial<PatternSettings>) {
+		st.wind.muster = { ...DEFAULT_PATTERN, ...(st.wind.muster ?? {}), ...p };
+	}
+	let patternBusy = $state(false);
+	async function setPattern() {
+		if (optimizing || patternBusy || !ready) return;
+		patternBusy = true;
+		try {
+			const r = (await client.request({ type: 'wind-pattern', turbines: $state.snapshot(st.turbines), settings: $state.snapshot(st.wind) }, 'wind-pattern')).result;
+			checkpoint2();
+			st.turbines = r.turbines;
+			selectedId = null;
+			onEval(r.evaluation);
+			const f1 = (m: number) => (m / D).toLocaleString('de-AT', { maximumFractionDigits: 1 });
+			const kurz = `${f1(r.along)} × ${f1(r.across)} D · ${Math.round(r.angle)}°${r.stagger ? ' versetzt' : ''}`;
+			const v = addVariant(r.turbines, 'muster', settingsShort($state.snapshot(st.wind) as WindSettingsT, { muster: kurz }), r.evaluation);
+			flash(`Muster ${kurz}: ${r.evaluation.count} Anlagen, gespeichert als Variante ${v.name}`);
+			evaluate();
+		} finally {
+			patternBusy = false;
+		}
+	}
 
 	function stop() {
 		runInfo = null;
@@ -1484,31 +1520,36 @@
 		<h3>Platzieren</h3>
 		<div class="btns">
 			<button class:on={placing} onclick={() => setTmode(placing ? 'auswahl' : 'setzen')} disabled={optimizing}>{placing ? '✓ Selbst setzen' : 'Selbst setzen'}</button>
+			<button onclick={setPattern} disabled={optimizing || patternBusy} title="Regelmäßiges Raster ohne Optimierung">{patternBusy ? 'Muster …' : 'Muster setzen'}</button>
 			{#if optimizing}
 				<button class="primary" onclick={stop}>Stopp</button>
 			{:else}
-				<button class="primary" onclick={() => optimize()}>{st.turbines.some((t) => t.locked) ? 'Rest optimieren' : 'Optimiert platzieren'}</button>
+				<button class="primary" onclick={() => optimize()}>{st.turbines.some((t) => t.locked) ? 'Rest optimieren' : 'Optimieren'}</button>
 			{/if}
 		</div>
-		<label class="row">
-			Verfahren
-			<select bind:value={st.wind.method} disabled={optimizing}>
-				{#each METHODS as [k, l] (k)}<option value={k}>{l}</option>{/each}
-			</select>
-		</label>
-		<div class="btns small">
-			<button onclick={() => optimize('start')} disabled={optimizing}>nur Startbelegung</button>
-			<button onclick={() => optimize('abkuehlen')} disabled={optimizing}>weiter abkühlen</button>
-		</div>
-		<label class="row">
-			Rechenzeit
-			<select bind:value={budget} disabled={optimizing}>
-				<option value={3000}>3 s</option>
-				<option value={8000}>8 s</option>
-				<option value={20000}>20 s</option>
-				<option value={60000}>60 s</option>
-			</select>
-		</label>
+		{@render secMuster()}
+		<details class="sub">
+			<summary>Optimierer: {methodLabel(st.wind.method)} · {Math.round(budget / 1000)} s</summary>
+			<label class="row">
+				Verfahren
+				<select bind:value={st.wind.method} disabled={optimizing}>
+					{#each METHODS as [k, l] (k)}<option value={k}>{l}</option>{/each}
+				</select>
+			</label>
+			<label class="row">
+				Rechenzeit
+				<select bind:value={budget} disabled={optimizing}>
+					<option value={3000}>3 s</option>
+					<option value={8000}>8 s</option>
+					<option value={20000}>20 s</option>
+					<option value={60000}>60 s</option>
+				</select>
+			</label>
+			<div class="btns small">
+				<button onclick={() => optimize('start')} disabled={optimizing} title="nur die Startbelegung (viele Raster), ohne Abkühlen">nur Startbelegung</button>
+				<button onclick={() => optimize('abkuehlen')} disabled={optimizing} title="von der jetzigen Anordnung aus weiter verbessern, z. B. nach „Muster setzen“">weiter abkühlen</button>
+			</div>
+		</details>
 		{#if optPhase}
 			<p class="small muted">
 				Optimierung: {optPhase}{spread ? ` · Streuung der Starts ${fmt(spread[0])}–${fmt(spread[1])} GWh` : ''}
@@ -1731,6 +1772,51 @@
 			</tr>
 		{/each}
 	{/if}
+{/snippet}
+
+{#snippet secMuster()}
+	{@const p = { ...DEFAULT_PATTERN, ...(st.wind.muster ?? {}) }}
+	{@const u = p.unit ?? 'D'}
+	{@const shown = (m: number) => (u === 'D' ? fmt(m / D, 1) : fmt(m, 0))}
+	<details class="sub">
+		<summary>Muster: {shown(p.along ?? patDef.along)} × {shown(p.across ?? patDef.across)} {u === 'D' ? 'D' : 'm'} · {p.angle == null ? `nach Windrose (${Math.round(patDef.angle)}°)` : `${p.angle}°`}{p.stagger ? ' · versetzt' : ''}</summary>
+		<div class="mrow">
+			<span>Einheit</span>
+			<span class="seg">
+				{#each ['D', 'm'] as k (k)}<button class:on={u === k} onclick={() => setMuster({ unit: k as 'D' | 'm' })}>{k}</button>{/each}
+			</span>
+		</div>
+		{#each [['along', 'längs zum Wind (Reihenabstand)'], ['across', 'quer (in der Reihe)']] as const as [k, label] (k)}
+			<label class="mrow">
+				<span>{label}</span>
+				<input
+					class="num"
+					type="number"
+					min={u === 'D' ? 1 : 100}
+					step={u === 'D' ? 0.1 : 10}
+					value={u === 'D' ? +((p[k] ?? patDef[k]) / D).toFixed(2) : Math.round(p[k] ?? patDef[k])}
+					onchange={(e) => {
+						const v = +(e.currentTarget as HTMLInputElement).value;
+						if (v > 0) setMuster({ [k]: u === 'D' ? v * D : v });
+					}}
+				/>
+				{u}
+			</label>
+		{/each}
+		<label class="mrow">
+			<span>Ausrichtung</span>
+			<select value={p.angle == null ? 'auto' : 'winkel'} onchange={(e) => setMuster({ angle: (e.currentTarget as HTMLSelectElement).value === 'auto' ? null : Math.round(patDef.angle) })}>
+				<option value="auto">nach Windrose ({Math.round(patDef.angle)}°)</option>
+				<option value="winkel">Winkel</option>
+			</select>
+			{#if p.angle != null}<input class="num" type="number" min="0" max="359" step="5" value={p.angle} onchange={(e) => setMuster({ angle: ((+(e.currentTarget as HTMLInputElement).value % 360) + 360) % 360 })} />°{/if}
+		</label>
+		<label class="chk"><input type="checkbox" checked={p.stagger} onchange={(e) => setMuster({ stagger: (e.currentTarget as HTMLInputElement).checked })} /> versetzte Reihen</label>
+		<div class="btns small">
+			<button onclick={() => setMuster({ along: null, across: null, angle: null })} title="Abstände und Richtung aus der Abstandsregel und der Windrose">aus der Abstandsregel</button>
+		</div>
+		<small>Füllt alle zulässigen Stellen (Fläche, Randabstand, Zonen, Suchflächen, Windschwelle, Abstand zu fixierten Anlagen und Bestand, Lärmgrenzen) mit einem regelmäßigen Raster; der Ursprung wird so verschoben, dass möglichst viele Anlagen passen. Fixierte Anlagen bleiben, freie werden ersetzt. Enger als die Abstandsregel: einzelne Punkte fallen weg.</small>
+	</details>
 {/snippet}
 
 {#snippet secVarianten()}
@@ -2043,6 +2129,43 @@
 {/if}
 
 <style>
+	details.sub {
+		margin: 0.4rem 0;
+		border: 1px solid #e2e8f0;
+		border-radius: 8px;
+		padding: 0.25rem 0.5rem;
+		font-size: 12px;
+	}
+	details.sub summary {
+		cursor: pointer;
+		color: #1e3689;
+	}
+	.mrow {
+		display: flex;
+		align-items: center;
+		gap: 0.3rem;
+		margin: 0.2rem 0;
+	}
+	.mrow > span:first-child {
+		flex: 1;
+	}
+	.mrow .num {
+		width: 4.2rem;
+		padding: 0.05rem 0.25rem;
+		border: 1px solid #cbd5e1;
+		border-radius: 6px;
+		font-size: 12px;
+	}
+	.seg button {
+		border: 1px solid #cbd5e1;
+		background: #fff;
+		padding: 0 0.45rem;
+		font-size: 11px;
+	}
+	.seg button.on {
+		background: #1e3689;
+		color: #fff;
+	}
 	.turbtip {
 		border-left: 3px solid #f28c00;
 		max-width: 340px;

@@ -165,3 +165,37 @@ Punkt).
 Der Optimierer hält immer alle Abstände ein. Fixierte (von Hand gesetzte)
 Anlagen lässt er stehen, auch wenn sie unzulässig sind, und hält zu ihnen
 Abstand; gelöste unzulässige Anlagen verwirft er.
+
+## Muster setzen (ohne Optimierung)
+
+„Platzieren → Muster setzen“ legt ein regelmäßiges Raster als bewusst
+gewähltes Ergebnis, ohne Optimierung (`WindModel.pattern`). Einstellungen
+unter „Muster“ (Feld `muster` im Szenario/Link):
+
+- Reihenabstand **längs** zum Wind und Abstand **quer** in der Reihe, in D
+  oder m; Vorgabe aus der Abstandsregel (Windrose: d(Hauptrichtung) bzw.
+  d(Hauptrichtung + 90°), z. B. 4,9 × 2,1 D; Ellipse: max./min.),
+  „aus der Abstandsregel“ setzt zurück.
+- Ausrichtung nach der Windrose (Hauptrichtung) oder ein Winkel.
+- versetzte Reihen (Vorgabe an).
+
+Gefüllt werden alle zulässigen Stellen (Fläche, Randabstand, Zonen-Zuschnitt,
+Suchflächen, Windschwelle, Abstandsregel zu fixierten Anlagen und Bestand,
+Lärmgrenzen falls an). Der Ursprung wird in 10 × 10 Schritten über eine
+Rasterzelle verschoben; genommen wird die Lage mit den meisten Anlagen (dann
+der höchsten Windsumme). Mit Lärmgrenzen werden die 5 besten Lagen ganz
+geprüft, Punkte mit dem schwächsten Wind fallen zuerst weg. Ist das Raster
+enger als die Abstandsregel, fallen einzelne Punkte weg (die Regel gilt
+immer). Fixierte Anlagen bleiben, freie werden ersetzt; das Ergebnis wird als
+Variante (▦) gespeichert und steht in der Vergleichstabelle neben den
+Optimierer-Varianten. „Optimierer → weiter abkühlen“ verbessert ein Muster
+bei Bedarf weiter.
+
+Die Knöpfe sind jetzt „Selbst setzen“ · „Muster setzen“ · „Optimieren“;
+Verfahren, Rechenzeit, „nur Startbelegung“ und „weiter abkühlen“ stehen im
+Klappteil „Optimierer“.
+
+Testformen (Vorgabe aus der Regel, versetzt): kompakt 25 Anlagen, Überschuss
+7,8 (Optimierer 24 Anl., 8,6), Streifen O-W 14 (5,2; Optimierer 19, 7,2),
+Streifen N-S 14 (4,2; 18, 7,5), kleine Flächen 12 (−1,3; 14, 2,4). Laufzeit
+70–380 ms; Parndorf 64 km² im Browser ≈ 2 s.

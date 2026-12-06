@@ -43,7 +43,7 @@ import type {
 	WindSettings,
 	OptimizeStep
 } from './types';
-import { existingKey, DEFAULT_NOISE, DEFAULT_NOISE_LIMIT, type NoiseEval } from './types';
+import { existingKey, DEFAULT_NOISE, DEFAULT_NOISE_LIMIT, DEFAULT_PATTERN, type NoiseEval, type PatternResult } from './types';
 import { ImpactModel, EXISTING, EX_NOISE_DMAX, NOISE_CELL } from './impact/field';
 import { lwaAt, NOISE_DMAX } from './impact/noise';
 import { NoiseLimitModel, NoiseState, FIXED_TOL, type NoiseContrib } from './impact/limit';
@@ -1422,6 +1422,108 @@ export class WindModel {
 			if (L.noiseOk() && this.objective(L, s) >= objBefore) continue;
 			L.remove(i);
 			if (moved) L.move(moved.j, moved.ox, moved.oy);
+		}
+	}
+
+	/** Rasterweiten des Musters aus der Abstandsregel: längs d(Hauptrichtung), quer d(Hauptrichtung + 90°) (m) */
+	patternDefaults(s: WindSettings): { along: number; across: number; angle: number } {
+		const dirs = this.dirs(s);
+		if (s.freeSpacing) return { along: Math.max(5 * D, s.minSpacingD * D), across: Math.max(3 * D, s.minSpacingD * D), angle: dirs.mainDeg };
+		return { along: this.roseOrEllipse(s, dirs, dirs.mainDeg), across: this.roseOrEllipse(s, dirs, dirs.mainDeg + 90), angle: dirs.mainDeg };
+	}
+
+	/**
+	 * „Muster setzen“: regelmäßiges Raster (Reihen quer zum Wind im Abstand
+	 * „längs“, in der Reihe „quer“, wahlweise versetzt), ohne Optimierung.
+	 * Ursprung in 10 × 10 Schritten verschoben; genommen wird die Lage mit den
+	 * meisten zulässigen Punkten (Fläche, Randabstand, Zonen, Suchflächen,
+	 * Windschwelle, Abstandsregel zu fixierten Anlagen und Bestand; dann
+	 * höchste Windsumme). Mit Lärmgrenzen fallen Punkte (schwächster Wind
+	 * zuerst) weg, bis die Grenzen halten; dafür werden die besten 5 Lagen
+	 * ganz geprüft. Fixierte Anlagen bleiben, freie werden ersetzt.
+	 */
+	pattern(start: Turbine[], s: WindSettings): PatternResult {
+		const dirs = this.dirs(s);
+		const p = { ...DEFAULT_PATTERN, ...(s.muster ?? {}) };
+		const def = this.patternDefaults(s);
+		const la = Math.max(D, p.along ?? def.along);
+		const lc = Math.max(D, p.across ?? def.across);
+		const ang = p.angle ?? def.angle;
+		const fixed = this.withExisting(start.filter((t) => t.locked || t.existing), s);
+		const rad = (ang * Math.PI) / 180;
+		const ax = Math.sin(rad), ay = Math.cos(rad); // längs (Windrichtung)
+		const bx = Math.cos(rad), by = -Math.sin(rad); // quer
+		const { x0, y0, x1, y1 } = this.selBox;
+		const [px0, py1] = this.area.toXY(x0, y0);
+		const [px1, py0] = this.area.toXY(x1, y1);
+		const mx = (px0 + px1) / 2, my = (py0 + py1) / 2;
+		const R = Math.hypot(px1 - px0, py1 - py0) / 2 + Math.max(la, lc);
+		const nA = Math.ceil(R / la) + 1, nB = Math.ceil(R / lc) + 1;
+		const fixedOk = (x: number, y: number) => {
+			for (const t of fixed) if (!this.spacingOk(x - t.x, y - t.y, s, dirs)) return false;
+			return true;
+		};
+		const N = 10;
+		const cands: { pts: [number, number, number][]; key: number }[] = [];
+		for (let oi = 0; oi < N; oi++)
+			for (let oj = 0; oj < N; oj++) {
+				const pts: [number, number, number][] = [];
+				let wsum = 0;
+				for (let i = -nA; i <= nA; i++)
+					for (let j = -nB; j <= nB; j++) {
+						const a = (i + oi / N) * la;
+						const b = (j + oj / N + (p.stagger && i & 1 ? 0.5 : 0)) * lc;
+						const x = mx + a * ax + b * bx, y = my + a * ay + b * by;
+						if (this.siteReason(x, y, s, true) || !fixedOk(x, y)) continue;
+						const f = this.flhAt(x, y);
+						pts.push([x, y, f]);
+						wsum += f;
+					}
+				cands.push({ pts, key: pts.length * 1e7 + wsum });
+			}
+		cands.sort((a, b) => b.key - a.key);
+		this.startNoiseRun(s, fixed);
+		let idc = 0;
+		try {
+			let best: Layout | null = null;
+			let bestKey = -Infinity;
+			for (const c of cands.slice(0, this.noiseRun ? 5 : 1)) {
+				const L = this.newLayout(s);
+				for (const t of fixed) L.add(t);
+				let wsum = 0;
+				// stärkster Wind zuerst: mit Lärmgrenzen fallen die schwächsten weg
+				for (const [x, y, f] of [...c.pts].sort((a, b) => b[2] - a[2])) {
+					let ok = true;
+					// Abstandsregel auch innerhalb des Musters (enger als die Regel: einzelne Punkte fallen weg)
+					for (let j = 0; j < L.n && ok; j++) if (!this.spacingOk(x - L.t[j].x, y - L.t[j].y, s, dirs)) ok = false;
+					if (!ok) continue;
+					const i = L.add({ id: `p${Date.now().toString(36)}${(idc++).toString(36)}`, x, y, locked: false });
+					if (!L.noiseOk(false)) {
+						L.remove(i);
+						continue;
+					}
+					wsum += f;
+				}
+				if (this.noiseRun) this.exactNoiseFix(L, s);
+				const n = L.t.filter((t) => !t.existing && !t.locked).length;
+				const key = n * 1e7 + wsum;
+				if (key > bestKey) {
+					bestKey = key;
+					best = L;
+				}
+			}
+			const L = best!;
+			return {
+				turbines: L.t.filter((t) => !t.existing).map((t) => ({ ...t })),
+				evaluation: this.summarize(L, s, true),
+				along: la,
+				across: lc,
+				angle: ((ang % 360) + 360) % 360,
+				stagger: p.stagger,
+				offsets: N * N
+			};
+		} finally {
+			this.noiseRun = null;
 		}
 	}
 

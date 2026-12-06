@@ -89,6 +89,8 @@ export interface WindSettings {
 	 * Optimierer hält die Abstände immer ein und lässt fixierte stehen.
 	 */
 	enforceSpacing?: boolean;
+	/** Platzierung nach Muster (fehlt = Vorgaben aus der Abstandsregel) */
+	muster?: PatternSettings;
 	/** Gewählte Flächen auf gewidmete Windkraftzonen zuschneiden (flaechenlabor.json `fest` Schlüssel `zonen`); fehlt = aus */
 	zonen?: boolean;
 	/** Reiter „Lärm“: Anzeige; Wind, Gelände und Bestand gelten auch für die Lärmgrenzen */
@@ -119,6 +121,30 @@ export interface NoiseSettings {
 }
 
 export type RxAnsicht = 'feld' | 'quellen';
+
+/** Regelmäßiges Raster („Muster setzen“): Abstände in m (null = aus der Abstandsregel), Winkel (null = nach Windrose) */
+export interface PatternSettings {
+	along: number | null;
+	across: number | null;
+	angle: number | null;
+	stagger: boolean;
+	/** Anzeige der Abstände in D oder m */
+	unit?: 'D' | 'm';
+}
+export const DEFAULT_PATTERN: PatternSettings = { along: null, across: null, angle: null, stagger: true, unit: 'D' };
+
+/** Ergebnis von „Muster setzen“ */
+export interface PatternResult {
+	turbines: Turbine[];
+	evaluation: Evaluation;
+	/** tatsächlich verwendetes Raster */
+	along: number;
+	across: number;
+	angle: number;
+	stagger: boolean;
+	/** geprüfte Verschiebungen des Ursprungs */
+	offsets: number;
+}
 
 /** Höchstpegel an Siedlung bzw. Häusern im Grünen (dB(A)), je an/aus */
 export interface NoiseLimitSettings {

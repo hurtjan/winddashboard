@@ -157,3 +157,28 @@ describe('Frei setzen (Abstände nicht erzwungen)', () => {
 		for (const t of ev) if (t.id !== 'f') expect(t.valid, t.details?.join('; ')).toBe(true);
 	}, 30000);
 });
+
+describe('Muster setzen (Raster ohne Optimierung)', () => {
+	it('Vorgabe aus der Abstandsregel: regelmäßig, alle zulässig, Ursprung so, dass viele passen', () => {
+		const wm = WindModel.forTest(area, SH.kompakt_10km2, 7.8, 2.0, 200, ROSE);
+		const r = wm.pattern([], BASE);
+		expect(r.turbines.length).toBeGreaterThan(15);
+		for (const t of r.evaluation.turbines) expect(t.valid, t.details?.join('; ')).toBe(true);
+		const def = wm.patternDefaults(BASE);
+		expect(r.along).toBeCloseTo(def.along, 6);
+		expect(r.angle).toBeCloseTo(def.angle, 6);
+		expect(r.offsets).toBe(100);
+		// weiteres Raster: weniger Anlagen; Winkel frei wählbar
+		const wide = wm.pattern([], { ...BASE, muster: { along: 8 * 172, across: 4 * 172, angle: 45, stagger: false } });
+		expect(wide.turbines.length).toBeLessThan(r.turbines.length);
+		expect(wide.angle).toBe(45);
+		for (const t of wide.evaluation.turbines) expect(t.valid).toBe(true);
+	});
+	it('Randabstand und fixierte Anlagen gelten', () => {
+		const wm = WindModel.forTest(area, SH.kompakt_10km2, 7.8, 2.0, 200, ROSE);
+		const [x, y] = area.toXY(213, 213);
+		const r = wm.pattern([{ id: 'f', x, y, locked: true }], { ...BASE, edgeMarginM: 300 });
+		expect(r.turbines.some((t) => t.id === 'f')).toBe(true);
+		for (const t of r.evaluation.turbines) expect(t.valid, t.details?.join('; ')).toBe(true);
+	});
+});

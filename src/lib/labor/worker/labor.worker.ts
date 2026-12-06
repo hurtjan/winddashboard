@@ -195,6 +195,20 @@ self.onmessage = async (ev: MessageEvent<Request>) => {
 				}, msg.step ?? 'alles', msg.alts ?? 1);
 				break;
 			}
+			case 'wind-metrics': {
+				if (!wind) return;
+				const ev = wind.evaluate(msg.turbines, { ...msg.settings, objective: 'kostendeckung', economy: msg.settings.economy ?? ECONOMY_PRESETS.mittel });
+				delete ev.pieces;
+				post({ type: 'wind-metrics', job: msg.job, eval: ev });
+				break;
+			}
+			case 'wind-pattern': {
+				if (!wind) return;
+				const settings = { ...msg.settings, objective: 'kostendeckung' as const, economy: msg.settings.economy ?? ECONOMY_PRESETS.mittel, costObjective: msg.settings.costObjective ?? ('ueberschuss' as const) };
+				const result = wind.pattern(msg.turbines, settings);
+				post({ type: 'wind-pattern', job: msg.job, result });
+				break;
+			}
 			case 'wind-layer': {
 				if (!wind) return;
 				const r = wind.windLayer(msg.mode);

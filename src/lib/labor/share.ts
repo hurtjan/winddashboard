@@ -10,7 +10,7 @@
  */
 import type { CellRect } from './core/grid';
 import { FAMILIES, type Edit, type EditKind, type FamilyKey, type Params } from './core/model';
-import { DEFAULT_NOISE, DEFAULT_NOISE_LIMIT, DEFAULT_SHADOW, type Turbine, type Variant, type WindSettings } from './wind/types';
+import { DEFAULT_NOISE, DEFAULT_NOISE_LIMIT, DEFAULT_PATTERN, DEFAULT_SHADOW, type Turbine, type Variant, type WindSettings } from './wind/types';
 import { defaultParams, defaultWindSettings, MAX_AREA_KM2, type Scenario } from './state.svelte';
 
 export const SHARE_VERSION = '1';
@@ -314,6 +314,18 @@ export function expand(o: unknown, pixelM: number, maxKm2 = MAX_AREA_KM2): Share
 				if (v.anzeige !== undefined) n.anzeige = oneOf(v.anzeige, ['pegel', 'zusatz', 'zuwachs'] as const);
 				readRx(v, n);
 				wind.noise = n;
+			} else if (k === 'muster') {
+				// Muster setzen (seit 12/2026); fehlt = Vorgaben aus der Abstandsregel
+				if (!isObj(v)) throw new ShareError('Ungültiges Muster im Link.');
+				const nn = (x: unknown, lo: number, hi: number) => (x === null || x === undefined ? null : num(x, lo, hi));
+				if (v.stagger !== undefined && typeof v.stagger !== 'boolean') throw new ShareError('Ungültiger Wert im Link.');
+				wind.muster = {
+					along: nn(v.along, 50, 10000),
+					across: nn(v.across, 50, 10000),
+					angle: nn(v.angle, -360, 360),
+					stagger: v.stagger === undefined ? DEFAULT_PATTERN.stagger : (v.stagger as boolean),
+					unit: v.unit === undefined ? 'D' : oneOf(v.unit, ['D', 'm'] as const)
+				};
 			} else if (k === 'laermGrenze') {
 				// Lärmgrenzen für den Optimierer (seit 12/2026); fehlt = aus
 				if (!isObj(v)) throw new ShareError('Ungültige Lärmgrenzen im Link.');

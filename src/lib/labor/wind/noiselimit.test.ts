@@ -69,3 +69,15 @@ describe('Lärmgrenze als Nebenbedingung', () => {
 		expect(p.evaluation.noise!.siedlung!).toBeLessThanOrEqual(only + 0.1 + 1e-6);
 	}, 30000);
 });
+
+describe('Muster mit Lärmgrenze', () => {
+	it('hält die Grenze ein (laut Lärmfeld)', async () => {
+		const { wm, field } = setup();
+		const noise = { ws: 10, gelaende: true, anzeige: 'pegel' as const, bestand: false };
+		const free = wm.pattern([], { ...BASE, noise });
+		const p = wm.pattern([], { ...BASE, noise, laermGrenze: lim(true) });
+		expect(p.turbines.length).toBeLessThan(free.turbines.length);
+		const f = (await field.noise(p.turbines, noise))!;
+		expect(f.stats.rx!.top[0].max).toBeLessThanOrEqual(40 + 1e-3);
+	}, 30000);
+});
