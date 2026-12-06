@@ -311,7 +311,7 @@ export function expand(o: unknown, pixelM: number, maxKm2 = MAX_AREA_KM2): Share
 						if (typeof v[b] !== 'boolean') throw new ShareError('Ungültiger Wert im Link.');
 						n[b] = v[b] as boolean;
 					}
-				if (v.anzeige !== undefined) n.anzeige = oneOf(v.anzeige, ['pegel', 'zusatz', 'zuwachs'] as const);
+				if (v.anzeige !== undefined) n.anzeige = oneOf(v.anzeige, ['pegel', 'zusatz', 'zuwachs', 'hintergrund'] as const);
 				readRx(v, n);
 				wind.noise = n;
 			} else if (k === 'muster') {

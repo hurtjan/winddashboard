@@ -107,11 +107,12 @@ export interface NoiseSettings {
 	/** Geländeabschirmung (Umweg über Geländekanten); Vorgabe an (Gutachten nach dem Interimsverfahren rechnen ohne) */
 	gelaende: boolean;
 	/**
-	 * Pegel der Windräder, Zusatz zum Hintergrund (braucht Hintergrunddaten)
+	 * Pegel der Windräder, Hintergrund L95 ohne Windräder, „zusatz“ = wie viel
+	 * lauter als der Hintergrund (beide brauchen hintergrund_l95.tif)
 	 * oder Zuwachs durch die eigenen Windräder gegenüber dem Bestand allein
 	 * (braucht „bestand“)
 	 */
-	anzeige: 'pegel' | 'zusatz' | 'zuwachs';
+	anzeige: 'pegel' | 'zusatz' | 'zuwachs' | 'hintergrund';
 	/** Bestandsanlagen (OSM, Typ unbekannt) mit Ersatzwerten einrechnen; fehlt = aus (bis 12/2026 an) */
 	bestand?: boolean;
 	/** Feld überall oder nur auf Siedlung/Häusern im Grünen; fehlt = 'feld' */
@@ -244,6 +245,11 @@ export interface ImpactAt {
 	value: number | null;
 	/** Lärm, Anzeige „zuwachs“: Gesamtpegel dB(A) */
 	total?: number | null;
+	/** Lärm, Anzeige „zusatz“/„hintergrund“: Pegel der Windräder und Hintergrund L95 (dB(A)) */
+	wea?: number | null;
+	bg?: number | null;
+	/** ΔL = Zusatz zum Hintergrund (dB) */
+	delta?: number | null;
 	/** Lärm: angezeigte Größe */
 	anzeige?: NoiseSettings['anzeige'];
 	/** Schatten: max. min/Tag */

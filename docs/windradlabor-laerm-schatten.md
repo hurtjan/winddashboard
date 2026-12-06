@@ -127,10 +127,27 @@ Die +3 dB der Bodendämpfung werden zum Teil von der stärkeren Luftdämpfung de
   Übergang an der Sichtgrenze).
 - Isolinien 35/40/45 dB(A); Farbklassen fein um 35–45 dB(A). Darstellung siehe
   Abschnitt „Darstellung“.
-- **Zusatz zum Hintergrund** ist nur vorbereitet: `ImpactModel.background`
-  (L95 je Punkt) und `zusatz(L, L95) = 10·lg(1 + 10^((L − L95)/10))`. Die Datei
-  `hintergrund_l95.tif` gibt es für das Labor noch nicht; die Auswahl ist
-  deshalb gesperrt.
+- **Hintergrund und „Wie viel lauter“** (Auswahl „Anzeige“; brauchen
+  `hintergrund_l95.tif`, `wind/impact/background.ts`): L95 nachts (22–06 Uhr)
+  aus Straßenverkehr und Windgeräusch, uint8 × 0,25 dB(A), 0 = keine Daten,
+  gleiches 25-m-Gitter wie `flaechenlabor.tif`, je ein Band für 6 / 8 / 10 m/s
+  in Nabenhöhe. Gelesen wird nur das Fenster des Gebiets samt Rand per Range
+  (im Worker, je Band einmal). **Bandwahl** über „Wind in Nabenhöhe“: das
+  nächstgelegene Band (≤ 7 → v06, 8 und 9 → v08, ≥ 10 → v10; bei Gleichstand
+  das niedrigere = leiserer Hintergrund, vorsichtiger).
+  - *Hintergrund ohne Windräder*: L95 in der Farbskala des Pegels (ab 45 dB(A)
+    dunkelstes Blau statt „nahe Anlage“-Grau), Isolinien 35/40/45.
+  - *Wie viel lauter*: `ΔL = 10·lg(10^(L_WEA/10) + 10^(L95/10)) − L95` (Funktion
+    `zusatz`), eigene neutrale Skala (sand → braun, 0,25 / 1 / 3 / 6 / ≥ 10 dB),
+    Isolinien +1, +3, +10 dB; ohne Hintergrunddaten oder außerhalb der Reichweite
+    der Windräder durchsichtig. Mit „Bestand einrechnen“ zählt L_WEA mit Bestand.
+  - Unter der Maus: „Windräder X dB · Hintergrund Y dB · +Z dB“.
+  - Fehlt die Datei (JSON nicht erreichbar), sind beide Einträge ausgegraut mit
+    Hinweis; steht die Anzeige trotzdem im Link, wird der Pegel mit Hinweis gezeigt.
+  - Quellenhinweis im Panel aus der JSON (`quelle`: Verkehr an der strategischen
+    Lärmkarte 2022, Datenquelle www.laerminfo.at, CC BY 4.0; Windgeräusch an
+    UVP-Schallgutachten kalibriert; Straßennetz OpenStreetMap, ODbL) plus
+    „Modellkarte, kalibriert, Unsicherheit ±3–4 dB“. Weitergabe: nur Labor.
 - Wert unter der Maus wird exakt am Punkt gerechnet (Abschirmung ohne
   Verfeinerung), kann daher von der Farbe der Zelle um Zehntel abweichen.
 

@@ -11,6 +11,7 @@ import type { LaborMeta, CellRect } from '../core/grid';
 import { AreaModel, type Edit, type Params } from '../core/model';
 import { WindModel, ECONOMY_PRESETS } from '../wind/windmodel';
 import { ImpactModel } from '../wind/impact/field';
+import { Background, BG_FILE, bgBandIndex, type BgMeta } from '../wind/impact/background';
 import type { Request, Response } from './protocol';
 
 let meta: LaborMeta | null = null;
@@ -91,6 +92,52 @@ function hangToPct100(raw: Uint16Array, skala: number): Uint16Array {
 	const out = new Uint16Array(raw.length);
 	for (let i = 0; i < raw.length; i++) out[i] = raw[i] === 0 ? 0 : Math.min(65535, Math.max(1, Math.round(raw[i] * skala * 100)));
 	return out;
+}
+
+/** Hintergrundlärm: Metadaten (null = Datei fehlt) und Fenster je Band, für das aktuelle Impact-Modell */
+let bgMeta: Promise<BgMeta | null> | null = null;
+let bgFor: ImpactModel | null = null;
+const bgBands = new Map<number, Promise<Background | null>>();
+
+/** Lädt das Band zum Wind `ws` (nur das Fenster des Gebiets samt Rand, per Range) und setzt es im Modell. */
+async function loadBackground(im: ImpactModel, ws: number) {
+	if (bgFor !== im) {
+		bgFor = im;
+		bgBands.clear();
+	}
+	bgMeta ??= fetch(new URL(`${BG_FILE}.json`, metaBase).href)
+		.then((r) => (r.ok ? (r.json() as Promise<BgMeta>) : null))
+		.catch(() => null);
+	const m = await bgMeta;
+	if (!m) {
+		im.background = null;
+		im.backgroundId = '';
+		return;
+	}
+	const band = bgBandIndex(ws, m.windfaelle_m_s_nabe_150m);
+	let p = bgBands.get(band);
+	if (!p) {
+		p = (async () => {
+			try {
+				const g = im.grid(25);
+				const px = m.pixel_m;
+				const c0 = Math.max(0, Math.floor((g.x0 - m.origin[0]) / px) - 1);
+				const c1 = Math.min(m.width, Math.ceil((g.x0 + g.w * g.cs - m.origin[0]) / px) + 1);
+				const r0 = Math.max(0, Math.floor((m.origin[1] - g.y0) / px) - 1);
+				const r1 = Math.min(m.height, Math.ceil((m.origin[1] - (g.y0 - g.h * g.cs)) / px) + 1);
+				if (c1 <= c0 || r1 <= r0) return null;
+				const img = await (await openFile(`${BG_FILE}.tif`)).getImage();
+				const ras = (await img.readRasters({ window: [c0, r0, c1, r1], samples: [band], interleave: false })) as unknown as Uint8Array[];
+				return new Background(m, band, c0, r0, c1 - c0, r1 - r0, new Uint8Array(ras[0]));
+			} catch {
+				return null;
+			}
+		})();
+		bgBands.set(band, p);
+	}
+	const bg = await p;
+	im.background = bg ? (x, y) => bg.at(x, y) : null;
+	im.backgroundId = bg ? bg.bandName : '';
 }
 
 self.onmessage = async (ev: MessageEvent<Request>) => {
@@ -229,6 +276,7 @@ self.onmessage = async (ev: MessageEvent<Request>) => {
 				const job = msg.job;
 				const ctl = { aborted: () => job < latestImpact, tick };
 				await tick(); // neuere Aufträge zuerst sehen
+				if (msg.kind === 'laerm' && (msg.noise.anzeige === 'zusatz' || msg.noise.anzeige === 'hintergrund')) await loadBackground(impact, msg.noise.ws);
 				const f =
 					job < latestImpact
 						? null

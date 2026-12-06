@@ -114,6 +114,24 @@ export const SHADOW_LIMIT_MIN = { level: 30, label: '30 min/Tag – Orientierung
 export const legend = (cl: Cls[]) =>
 	cl.map((c) => ({ color: `rgba(${c.rgba[0]},${c.rgba[1]},${c.rgba[2]},${(c.rgba[3] / 255).toFixed(2)})`, label: c.label }));
 
+/**
+ * Hintergrund L95 nachts (ohne Windräder), gleiche Farben wie der Pegel der
+ * Windräder; ab 45 dB(A) kein „nahe Anlage“-Grau, sondern das dunkelste Blau.
+ */
+export const BG_CLASSES: Cls[] = [
+	...NOISE_CLASSES.slice(0, -1).map((c, i) => (i === 0 ? { ...c, label: '28–32' } : i === 2 ? { ...c, label: '35–38' } : c)),
+	{ lo: 45, rgba: [20, 30, 100, 190], label: '≥ 45 dB(A)' }
+];
+/** „Wie viel lauter“: ΔL (dB), eigene neutrale Skala (sand → braun), keine Ampelfarben */
+export const LOUD_CLASSES: Cls[] = [
+	{ lo: 0.25, rgba: [240, 233, 214, 120], label: '0,25–1' },
+	{ lo: 1, rgba: [226, 206, 160, 150], label: '1–3' },
+	{ lo: 3, rgba: [200, 166, 108, 170], label: '3–6' },
+	{ lo: 6, rgba: [160, 118, 74, 180], label: '6–10' },
+	{ lo: 10, rgba: [104, 72, 52, 190], label: '≥ 10 dB' }
+];
+export const LOUD_LEVELS = [1, 3, 10];
+
 /** ΔL: Erhöhung des Hintergrunds L95 durch den Anlagenpegel L (dB). */
 export const zusatz = (L: number, L95: number) => 10 * Math.log10(1 + 10 ** ((L - L95) / 10));
 
@@ -162,8 +180,10 @@ export class ImpactModel {
 	private rawShadow: { key: string; cs: number; r: ShadowResult } | null = null;
 	/** letzte Rechnung im 25-m-Raster (bleibt, wenn zwischendurch grob gerechnet wird) */
 	private rawFine: { key: string; cs: number; r: ShadowResult } | null = null;
-	/** Hintergrund L95 (dB) je Punkt, sobald es Daten gibt (Schnittstelle, noch ohne Datei) */
+	/** Hintergrund L95 (dB) je Punkt (Band zum Wind der Lärm-Einstellung), null = keine Datei */
 	background: ((x: number, y: number) => number | null) | null = null;
+	/** Kennung des geladenen Bands (gehört zum Cache-Schlüssel) */
+	backgroundId = '';
 
 	private rxCache = new Map<string, Receptors>();
 
@@ -296,7 +316,7 @@ export class ImpactModel {
 	}
 
 	async noise(turbines: Turbine[], s: NoiseSettings, ctl: Ctl = {}, sel: ExistingSel = ALL_EXISTING): Promise<ImpactField | null> {
-		const key = this.key('laerm', turbines, s, sel);
+		const key = this.key('laerm', turbines, s, sel) + '|bg' + this.backgroundId;
 		this.lastNoise = { turbines, s, sel };
 		const hit = this.fieldCache.get(key);
 		if (hit) return clone(hit);
@@ -334,31 +354,33 @@ export class ImpactModel {
 			}
 			L = noiseField(g, zr, src, { shield });
 		}
-		if (s.anzeige === 'zusatz') {
-			if (!this.background) note = 'Hintergrunddaten fehlen noch – angezeigt wird der Pegel der Windräder.';
-			else {
+		if (s.anzeige === 'zusatz' || s.anzeige === 'hintergrund') {
+			if (!this.background) {
+				note = 'Hintergrunddaten nicht verfügbar – angezeigt wird der Pegel der Windräder.';
+				shown = 'pegel';
+			} else {
 				const bg = this.background;
 				const out = new Float32Array(L.length);
 				for (let r = 0; r < g.h; r++)
 					for (let c = 0; c < g.w; c++) {
 						const j = r * g.w + c;
 						const b = bg(cellX(g, c), cellY(g, r));
-						out[j] = b == null || !Number.isFinite(L[j]) ? -Infinity : zusatz(L[j], b);
+						out[j] = b == null ? -Infinity : s.anzeige === 'hintergrund' ? b : Number.isFinite(L[j]) ? zusatz(L[j], b) : -Infinity;
 					}
 				L = out;
 			}
 		}
 		let max = -Infinity;
 		for (let i = 0; i < L.length; i++) if (L[i] > max) max = L[i];
-		const gain = shown === 'zuwachs';
-		const classes = gain ? GAIN_CLASSES : NOISE_CLASSES;
-		const levels = gain ? GAIN_LEVELS : NOISE_LEVELS;
+		const gain = shown === 'zuwachs' || shown === 'zusatz';
+		const classes = shown === 'zuwachs' ? GAIN_CLASSES : shown === 'zusatz' ? LOUD_CLASSES : shown === 'hintergrund' ? BG_CLASSES : NOISE_CLASSES;
+		const levels = shown === 'zuwachs' ? GAIN_LEVELS : shown === 'zusatz' ? LOUD_LEVELS : NOISE_LEVELS;
 		const rx = this.receptors(g.cs);
 		const res: ImpactField = {
 			kind: 'laerm',
 			pieces: [render(g, rx && s.ansicht === 'quellen' ? onlyReceptors(rx, L) : L, classes, classes[0].lo)],
 			lines: levels.map((lv) => {
-				const strong = !gain && lv === NOISE_LIMIT.level;
+				const strong = shown === 'pegel' && lv === NOISE_LIMIT.level;
 				return { level: lv, label: gain ? `+${lv} dB` : strong ? NOISE_LIMIT.label : `${lv} dB(A)`, strong, coords: toWgs(isolines(g, L, lv)) };
 			}),
 			stats: {
@@ -513,7 +535,7 @@ export class ImpactModel {
 				}
 			});
 			const db = (e: number) => (e > 0 ? 10 * Math.log10(e) : null);
-			let value = db(eOwn + eEx);
+			const value = db(eOwn + eEx);
 			parts.sort((a, b) => b.v - a.v);
 			const base = { kind, parts, own: exN ? db(eOwn) : undefined, ex: exN ? db(eEx) : undefined, exN };
 			if (s.anzeige === 'zuwachs' && s.bestand && exN) {
@@ -521,11 +543,13 @@ export class ImpactModel {
 				const gv = total == null || total < GAIN_MIN_TOTAL ? null : gainOf(eOwn, eEx);
 				return { ...base, value: gv, total, anzeige: 'zuwachs' };
 			}
-			if (value != null && s.anzeige === 'zusatz' && this.background) {
-				const b = this.background(x, y);
-				value = b == null ? null : zusatz(value, b);
+			if ((s.anzeige === 'zusatz' || s.anzeige === 'hintergrund') && this.background) {
+				const bg = this.background(x, y);
+				// Windräder-Pegel ohne Wert (außer Reichweite): 0 dB Zuwachs
+				const delta = bg == null ? null : value == null ? 0 : zusatz(value, bg);
+				return { ...base, value: s.anzeige === 'hintergrund' ? bg : delta, wea: value, bg, delta, anzeige: s.anzeige };
 			}
-			return { ...base, value, anzeige: s.anzeige === 'zuwachs' ? 'pegel' : s.anzeige };
+			return { ...base, value, anzeige: 'pegel' };
 		}
 		if (!this.lastShadow) return { kind, value: null, parts: [] };
 		const { turbines, s, sel } = this.lastShadow;

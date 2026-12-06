@@ -164,7 +164,7 @@
 			const [x, y] = toLambert(e.lngLat.lng, e.lngLat.lat);
 			const r = await client.request({ type: 'impact-at', kind, x, y }, 'impact-at');
 			const oe = e.originalEvent as MouseEvent;
-			const min = kind === 'schatten' ? 0 : r.at.anzeige === 'zuwachs' ? 0.05 : 20;
+			const min = kind === 'schatten' ? 0 : r.at.anzeige === 'zuwachs' ? 0.05 : r.at.anzeige === 'zusatz' || r.at.anzeige === 'hintergrund' ? -1 : 20;
 			tip = alive && r.at.value != null && r.at.value > min ? { x: oe.clientX, y: oe.clientY, at: r.at } : null;
 			if (!tip && touchTap) tipMsg = 'Hier kein Wert (unter der Schwelle)';
 		} finally {
@@ -299,6 +299,8 @@
 		{#if tip.at.quelle}<div class="q">{QUELLE[tip.at.quelle]}</div>{/if}
 		{#if tip.at.kind === 'laerm' && tip.at.anzeige === 'zuwachs'}
 			<b>+{fmt(tip.at.value ?? 0)} dB</b> durch eigene · gesamt {fmt(tip.at.total ?? 0)} dB(A)
+		{:else if tip.at.kind === 'laerm' && (tip.at.anzeige === 'zusatz' || tip.at.anzeige === 'hintergrund')}
+			Windräder <b>{tip.at.wea != null ? fmt(tip.at.wea) : '–'} dB</b> · Hintergrund <b>{fmt(tip.at.bg ?? 0)} dB</b> · <b>+{fmt(tip.at.delta ?? 0)} dB</b>
 		{:else if tip.at.kind === 'laerm'}
 			<b>{fmt(tip.at.value ?? 0)} dB(A)</b>{tip.at.exN ? ' gesamt' : ''}
 		{:else}

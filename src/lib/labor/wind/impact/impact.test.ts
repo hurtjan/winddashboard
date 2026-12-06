@@ -19,7 +19,7 @@ import {
 import { refraction, sunPosition, sunTable, type SunTable } from './sun';
 import { shadowAt, shadowField } from './shadow';
 import { isolines } from './contour';
-import { ImpactModel, DEFAULT_NOISE, DEFAULT_SHADOW, gainOf, gainField, GAIN_MIN_TOTAL, EX_NOISE_DMAX, NOISE_CLASSES, GAIN_CLASSES, SHADOW_CLASSES_H, SHADOW_CLASSES_MIN } from './field';
+import { ImpactModel, zusatz, DEFAULT_NOISE, DEFAULT_SHADOW, gainOf, gainField, GAIN_MIN_TOTAL, EX_NOISE_DMAX, NOISE_CLASSES, GAIN_CLASSES, SHADOW_CLASSES_H, SHADOW_CLASSES_MIN } from './field';
 import { existingKey } from '../types';
 
 const RAD = Math.PI / 180;
@@ -510,4 +510,48 @@ describe('Darstellung', () => {
 		expect(s.lines.filter((l) => l.strong).map((l) => l.level)).toEqual([30]);
 		expect(s.lines.find((l) => l.strong)!.label).toMatch(/Orientierungswert/);
 	}, 30000);
+});
+
+describe('Hintergrund L95 und „Wie viel lauter“', () => {
+	it('Bandwahl: nächstes der Bänder 6/8/10 m/s, Gleichstand das niedrigere', async () => {
+		const { bgBandIndex } = await import('./background');
+		expect([3, 5, 6, 7, 8, 9, 10].map((w) => bgBandIndex(w))).toEqual([0, 0, 0, 0, 1, 1, 2]);
+	});
+	it('ΔL = 10·lg(10^(L/10)+10^(L95/10)) − L95', () => {
+		for (const [L, b] of [[40, 40], [43.65, 35], [30, 40], [50, 33.5]]) {
+			expect(zusatz(L, b)).toBeCloseTo(10 * Math.log10(10 ** (L / 10) + 10 ** (b / 10)) - b, 9);
+		}
+		expect(zusatz(40, 40)).toBeCloseTo(3.0103, 3); // gleich laut: +3 dB
+		expect(zusatz(20, 40)).toBeCloseTo(0.0432, 3);
+	});
+	it('Feld und Tooltip: Hintergrund 0 = keine Daten, Anzeigen und Fallback ohne Datei', async () => {
+		const { Background } = await import('./background');
+		const area = { meta: { origin: [0, 0] as [number, number], pixel_m: 25 }, data: { area: { c0: 0, r0: 0, c1: 160, r1: 160 } } };
+		const meta = { origin: [-12.5, 12.5] as [number, number], pixel_m: 25, width: 8000, height: 8000, skala_db: 0.25, baender: ['a'], windfaelle_m_s_nabe_150m: [6] };
+		const data = new Uint8Array(400 * 400).fill(140); // 35 dB(A)
+		const bg = new Background(meta, 0, 0, 0, 400, 400, data);
+		expect(bg.at(100, -100)).toBeCloseTo(35, 9);
+		data[(4 * 400) + 4] = 0;
+		expect(bg.at(100, -100)).toBeNull();
+		const m = new ImpactModel(area, () => 200);
+		const own = [{ id: 'a', x: 2000, y: -2000, locked: true }];
+		m.background = (x, y) => bg.at(x, y);
+		m.backgroundId = 'a';
+		const f = (await m.noise(own, { ...DEFAULT_NOISE, anzeige: 'zusatz' }))!;
+		expect(f.stats.anzeige).toBe('zusatz');
+		const at = m.at('laerm', 2500, -2000);
+		const L = levelOne(107.8, Math.hypot(500, 145));
+		expect(at.wea).toBeCloseTo(L, 6);
+		expect(at.bg).toBeCloseTo(35, 9);
+		expect(at.delta).toBeCloseTo(zusatz(L, 35), 9);
+		expect(at.value).toBeCloseTo(at.delta!, 9);
+		const h = (await m.noise(own, { ...DEFAULT_NOISE, anzeige: 'hintergrund' }))!;
+		expect(h.stats.max).toBeCloseTo(35, 6);
+		expect(m.at('laerm', 2500, -2000).value).toBeCloseTo(35, 9);
+		m.background = null;
+		m.backgroundId = '';
+		const n = (await m.noise(own, { ...DEFAULT_NOISE, anzeige: 'hintergrund' }))!;
+		expect(n.stats.anzeige).toBe('pegel');
+		expect(n.stats.note).toMatch(/Hintergrund/);
+	});
 });

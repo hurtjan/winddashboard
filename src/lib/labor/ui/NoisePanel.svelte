@@ -4,7 +4,10 @@
 	import type { LaborClient } from '../worker/client';
 	import { DEFAULT_NOISE, DEFAULT_SHADOW, type ImpactStats, type NoiseSettings, type Turbine, type ExistingSel } from '../wind/types';
 	import { LWA_V172, lwaAt, RECEIVER_H } from '../wind/impact/noise';
-	import { EX_NOISE_DMAX, EXISTING, GAIN_CLASSES, GAIN_MIN_TOTAL, legend, NOISE_CLASSES } from '../wind/impact/field';
+	import { BG_CLASSES, EX_NOISE_DMAX, EXISTING, GAIN_CLASSES, GAIN_MIN_TOTAL, legend, LOUD_CLASSES, NOISE_CLASSES } from '../wind/impact/field';
+	import { BG_FILE, bgBandIndex, type BgMeta } from '../wind/impact/background';
+	import { laborFile } from '../data';
+	import { onMount } from 'svelte';
 	import ImpactPanel from './ImpactPanel.svelte';
 
 	let {
@@ -41,11 +44,29 @@
 	const fmt = (v: number, d = 1) => v.toLocaleString('de-AT', { minimumFractionDigits: d, maximumFractionDigits: d });
 	const CLASSES = legend(NOISE_CLASSES);
 	const GAIN = legend(GAIN_CLASSES);
+	const BG = legend(BG_CLASSES);
+	const LOUD = legend(LOUD_CLASSES);
+	const shown = $derived(stats?.anzeige ?? s.anzeige);
+	const classes = $derived(shown === 'zuwachs' ? GAIN : shown === 'zusatz' ? LOUD : shown === 'hintergrund' ? BG : CLASSES);
+
+	/** Hintergrunddatei (nur die kleine JSON hier; das Raster liest der Worker per Range) */
+	let bg = $state<BgMeta | null | undefined>(undefined);
+	onMount(async () => {
+		try {
+			const r = await fetch(laborFile(`${BG_FILE}.json`));
+			bg = r.ok ? ((await r.json()) as BgMeta) : null;
+		} catch {
+			bg = null;
+		}
+	});
+	const bgOff = $derived(bg === null);
+	const bgBand = $derived(bg ? bgBandIndex(s.ws, bg.windfaelle_m_s_nabe_150m) : 0);
+	const bgWind = $derived(bg?.windfaelle_m_s_nabe_150m?.[bgBand]);
 </script>
 
 <section>
 	<h3>Lärm</h3>
-	<ImpactPanel kind="laerm" {map} {client} {turbines} {existing} noise={s} shadow={DEFAULT_SHADOW} {paused} classes={gain ? GAIN : CLASSES} unit="dB" bind:stats rxView={s.ansicht ?? 'feld'} rxOutline={s.umrisse !== false} onRx={(p) => set(p)}>
+	<ImpactPanel kind="laerm" {map} {client} {turbines} {existing} noise={s} shadow={DEFAULT_SHADOW} {paused} {classes} unit="dB" bind:stats rxView={s.ansicht ?? 'feld'} rxOutline={s.umrisse !== false} onRx={(p) => set(p)}>
 		<label class="row">
 			Wind in Nabenhöhe
 			<select value={s.ws} onchange={(e) => set({ ws: +(e.currentTarget as HTMLSelectElement).value })}>
@@ -65,9 +86,13 @@
 			<select value={s.anzeige} onchange={(e) => set({ anzeige: (e.currentTarget as HTMLSelectElement).value as NoiseSettings['anzeige'] })}>
 				<option value="pegel">Pegel der Windräder</option>
 				<option value="zuwachs" disabled={!s.bestand || noEx}>Zuwachs durch eigene Windräder{noEx ? ` (${exHint})` : !s.bestand ? ' (nur mit Bestand)' : ''}</option>
-				<option value="zusatz" disabled>Zusatz zum Hintergrund (Daten fehlen noch)</option>
+				<option value="hintergrund" disabled={bgOff}>Hintergrund ohne Windräder (L95 nachts){bgOff ? ' – Daten fehlen' : ''}</option>
+				<option value="zusatz" disabled={bgOff}>Wie viel lauter (Zusatz zum Hintergrund){bgOff ? ' – Daten fehlen' : ''}</option>
 			</select>
 		</label>
+		{#if bgOff}
+			<p class="small muted hint">Die Anzeigen „Hintergrund“ und „Wie viel lauter“ brauchen die Hintergrunddatei (hintergrund_l95.tif), die hier nicht verfügbar ist.</p>
+		{/if}
 		{#if !s.bestand || noEx}
 			<p class="small muted hint">„Zuwachs durch eigene Windräder“ {noEx ? `geht hier nicht: ${exHint}.` : 'braucht „Bestand einrechnen“.'}</p>
 		{/if}
@@ -75,7 +100,7 @@
 	<p class="small muted">
 		Rechnung wie in Schallprognosen nach dem Interimsverfahren (DIN ISO 9613-2 in Oktaven 63 Hz – 4 kHz, Bodendämpfung A<sub>gr</sub> = −3 dB, Luftdämpfung
 		bei 10 °C / 70 %, C<sub>met</sub> = 0{s.gelaende ? ', Abschirmung durch Gelände' : ', ohne Abschirmung'}); Oktavspektrum: LAI-Referenzspektrum.
-		Schallleistung {fmt(lw)} dB(A) je Anlage (V172, Mode PO7200, ohne Zuschlag), Nabe 150 m; Pegel {RECEIVER_H} m über Grund.{gain ? '' : ' Isolinien 35/40/45 dB(A), 40 dB(A) gestrichelt (typischer Nacht-Richtwert).'}
+		Schallleistung {fmt(lw)} dB(A) je Anlage (V172, Mode PO7200, ohne Zuschlag), Nabe 150 m; Pegel {RECEIVER_H} m über Grund.{shown !== 'pegel' ? '' : ' Isolinien 35/40/45 dB(A), 40 dB(A) gestrichelt (typischer Nacht-Richtwert).'}
 	</p>
 	{#if s.bestand && !noEx}
 		<p class="small muted">
@@ -83,14 +108,22 @@
 			bis {EX_NOISE_DMAX / 1000} km.
 		</p>
 	{/if}
-	{#if gain}
+	{#if bg && (s.anzeige === 'hintergrund' || s.anzeige === 'zusatz')}
+		<p class="small muted">
+			{s.anzeige === 'hintergrund' ? 'Hintergrundgeräusch ohne Windräder' : 'Wie viel lauter = ΔL = 10·lg(10^(L_WEA/10) + 10^(L95/10)) − L95 (dB)'}: L95 nachts (22–06 Uhr) aus Straßenverkehr und
+			Windgeräusch, Band für {bgWind} m/s in Nabenhöhe (gewählt: {s.ws === 10 ? '≥ 10' : s.ws} m/s; nächstgelegenes der Bänder 6 / 8 / 10 m/s, bei Gleichstand das niedrigere).
+			Modellkarte, kalibriert, Unsicherheit ±3–4 dB. {s.anzeige === 'zusatz' ? 'Isolinien +1 / +3 / +10 dB; +3 dB = doppelte Schallenergie. ' : ''}
+			Quelle: {bg.quelle ?? 'siehe hintergrund_l95.json'}.
+		</p>
+	{/if}
+	{#if shown === 'zuwachs'}
 		<p class="small muted">
 			Zuwachs = Pegel mit eigenen Windrädern minus Pegel des Bestands allein (dB). Nur wo es gesamt mindestens {GAIN_MIN_TOTAL} dB(A) hat; +3 dB = doppelte
 			Schallenergie, ≥ 10 dB = Bestand dort kaum mehr hörbar. Isolinien +1 / +3 dB.
 		</p>
 	{/if}
 	<p class="small muted">
-		Modellrechnung, kein Gutachten. Ohne Hintergrund. Wirkt (noch) nicht auf die Platzierung.
+		Modellrechnung, kein Gutachten. Wirkt (noch) nicht auf die Platzierung.
 	</p>
 </section>
 
