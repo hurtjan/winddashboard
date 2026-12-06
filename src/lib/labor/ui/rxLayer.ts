@@ -23,7 +23,7 @@ export function showRx(map: MlMap, o: RxOutlines) {
 	const hig = ['==', ['get', 'kind'], 'hig'];
 	if (!map.getLayer(IDS[0]))
 		map.addLayer(
-			{ id: IDS[0], type: 'fill', source: SRC, paint: { 'fill-color': ['case', hig, '#111827', '#374151'] as never, 'fill-opacity': ['case', hig, 0.6, 0.15] as never } },
+			{ id: IDS[0], type: 'fill', source: SRC, paint: { 'fill-color': ['case', hig, '#111827', '#374151'] as never, 'fill-opacity': ['case', hig, 0.4, 0.15] as never } },
 			before
 		);
 	if (!map.getLayer(IDS[1]))
