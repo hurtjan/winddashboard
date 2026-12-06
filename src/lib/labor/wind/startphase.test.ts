@@ -76,3 +76,26 @@ describe('Keine feste Grenzertrag-Regel (rein wirtschaftlich)', () => {
 		expect(ev.economy!.surplus).toBeGreaterThanOrEqual(6.87);
 	}, 30000);
 });
+
+describe('Mindestabstand zum Flächenrand', () => {
+	it('Optimierer hält ihn ein, Bewertung meldet Verstöße', async () => {
+		const sel = SH.kompakt_10km2;
+		const wm = WindModel.forTest(area, sel, 7.8, 2.0, 200, ROSE);
+		const s = { ...BASE, edgeMarginM: 300 };
+		const p = await run(wm, s, 1500);
+		expect(p.turbines.length).toBeGreaterThan(5);
+		const { edtSquared } = await import('../core/edt');
+		const d2 = edtSquared(sel.map((v) => (v ? 0 : 1)), area.w, area.h);
+		for (const t of p.turbines) {
+			const [c, r] = area.toWin(t.x, t.y);
+			// Zellmitte bis Kante; der Punkt liegt irgendwo in der Zelle (± √½ Zelle)
+			expect((Math.sqrt(d2[Math.floor(r) * area.w + Math.floor(c)]) - 0.5) * 25).toBeGreaterThanOrEqual(300);
+		}
+		for (const t of p.evaluation.turbines) expect(t.valid).toBe(true);
+		// Anlage 100 m innerhalb der Kante: unzulässig
+		const [x, y] = area.toXY(150 + 4.5, 200.5);
+		const r = wm.evaluate([{ id: 'a', x, y, locked: true }], s).turbines[0];
+		expect(r.reason).toBe('zu nah am Flächenrand');
+		expect(wm.evaluate([{ id: 'a', x, y, locked: true }], { ...s, edgeMarginM: 0 }).turbines[0].valid).toBe(true);
+	}, 30000);
+});

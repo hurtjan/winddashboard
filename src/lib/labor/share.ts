@@ -201,7 +201,9 @@ const WIND_NUM: Record<string, [number, number]> = {
 	windThreshold: [0, 1],
 	roseRotate: [-360, 360],
 	roseSharpen: [0.05, 20],
-	terrainStrength: [0, 1]
+	terrainStrength: [0, 1],
+	/** Mindestabstand zum Flächenrand (seit 12/2026; fehlt = 0) */
+	edgeMarginM: [0, 5000]
 };
 const WIND_ENUM: Record<string, readonly string[]> = {
 	wake: ['gauss', 'jensen'],

@@ -40,6 +40,11 @@ export interface WindSettings {
 	minSpacingD: number;
 	/** Windschwelle: mindestens dieser Anteil am Bruttoertrag des besten Standorts */
 	windThreshold: number;
+	/**
+	 * Mindestabstand des Turms zum Rand der (ggf. auf Zonen zugeschnittenen)
+	 * Fläche in m; fehlt/0 = aus. Gilt für Optimierer und Setzen.
+	 */
+	edgeMarginM?: number;
 	/** Ganzer Rotor muss in der Fläche liegen (sonst nur der Turm) */
 	rotorInside: boolean;
 	/** Windrose drehen (Grad, im Uhrzeigersinn) */

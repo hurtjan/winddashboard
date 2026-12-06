@@ -62,3 +62,15 @@ aus West, Ökonomie „mittel“). Rand = Anteil der Anlagen näher als 1 D
 (In einem 700-m-Streifen liegt jede Anlage näher als 1 D am Rand; dort
 zählt nur die Zahl.) Der Überschuss steigt auf der kompakten Fläche um rund
 20 %, im Ost-West-Streifen um 10–30 %.
+
+## Mindestabstand zum Flächenrand
+
+„Regeln → Mindestabstand zum Flächenrand“ (m, Vorgabe 0 = aus,
+`edgeMarginM`): Standorte nur, wo der Turm mindestens so weit von der Kante
+der gewählten (ggf. auf gewidmete Zonen zugeschnittenen) Fläche entfernt
+ist. Gemessen auf dem 25-m-Raster mit dem Distanzfeld der Auswahl (Zellmitte
+bis Kante der nächsten Zelle außerhalb). Wirkt in `siteReason`, also für die
+Kandidaten des Optimierers und – als Fangregel – beim Setzen und Ziehen von
+Hand (Grund „zu nah am Flächenrand“; mit „Abstände beim Setzen erzwingen“
+rastet die Anlage dort nicht ein). Der Randstreifen wird auf der Karte blass
+gezeichnet. Teilen-Link: Feld `edgeMarginM` (fehlt = 0).

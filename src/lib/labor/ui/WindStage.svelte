@@ -1478,6 +1478,11 @@
 			<input type="range" min="0.5" max="1" step="0.01" bind:value={st.wind.windThreshold} />
 			<small>Standorte nur, wo der Bruttoertrag mindestens diesen Anteil des besten Standorts (95. Perzentil) erreicht. Grau = zu wenig Wind.</small>
 		</label>
+		<label class="sl">
+			<span>Mindestabstand zum Flächenrand <b>{(st.wind.edgeMarginM ?? 0) ? `${st.wind.edgeMarginM} m` : 'aus'}</b></span>
+			<input type="range" min="0" max="500" step="25" value={st.wind.edgeMarginM ?? 0} oninput={(e) => (st.wind.edgeMarginM = +(e.currentTarget as HTMLInputElement).value)} />
+			<small>Turm mindestens so weit innerhalb der (ggf. auf Zonen zugeschnittenen) Fläche; gilt für Optimierer und Setzen. Der Randstreifen ist blass.</small>
+		</label>
 		<label class="chk"><input type="checkbox" bind:checked={st.wind.rotorInside} /> ganzer Rotor in der Fläche (sonst nur der Turm)</label>
 		<label class="row">
 			Nachlaufmodell

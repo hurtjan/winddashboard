@@ -460,6 +460,11 @@ export class WindModel {
 		return this.rotorD2;
 	}
 
+	/** Abstand der Zelle i zum Flächenrand (m): Zellmitte bis Kante der nächsten Zelle außerhalb. */
+	edgeDistM(i: number): number {
+		return Math.max(0, Math.sqrt(this.rotorDist()[i]) - 0.5) * this.area.meta.pixel_m;
+	}
+
 	/**
 	 * Liegt der Rotorkreis (Radius D/2) um den Turm ganz in der Fläche? Das
 	 * Distanzfeld misst von Zellmitte zu Zellmitte; der Turm liegt aber
@@ -491,6 +496,7 @@ export class WindModel {
 	private siteReason(x: number, y: number, s: WindSettings, forOptimizer = false): string | null {
 		const i = this.cell25(x, y);
 		if (i < 0 || !this.sel[i]) return 'außerhalb der gewählten Flächen';
+		if ((s.edgeMarginM ?? 0) > 0 && this.edgeDistM(i) < s.edgeMarginM!) return 'zu nah am Flächenrand';
 		if (s.rotorInside && !this.rotorFits(x, y, i)) return 'Rotor ragt aus der Fläche';
 		const blocked = this.polyMask('blocked', s.blocked);
 		if (blocked && blocked[i]) return 'gesperrte Fläche';
@@ -534,6 +540,7 @@ export class WindModel {
 		const blocked = this.polyMask('blocked', s.blocked);
 		const search = this.polyMask('search', s.search);
 		const showLee = s.terrainStrength > 0;
+		const edge = s.edgeMarginM ?? 0;
 		const out: Piece[] = [];
 		const P = 400;
 		// Lee auf dem 100-m-Raster einmal je Bild
@@ -567,7 +574,7 @@ export class WindModel {
 						if (blocked && blocked[i]) c = WIND_BLOCKED;
 						else if (this.flhAt(x, y) < thr) c = WIND_LOW;
 						else if (showLee && lee(x, y) > 0) c = WIND_LEE;
-						else c = search && !search[i] ? [REST_RGBA[0], REST_RGBA[1], REST_RGBA[2], 60] : REST_RGBA;
+						else c = (search && !search[i]) || (edge > 0 && this.edgeDistM(i) < edge) ? [REST_RGBA[0], REST_RGBA[1], REST_RGBA[2], 60] : REST_RGBA;
 						const o = (yy * pw + xx) * 4;
 						rgba[o] = c[0];
 						rgba[o + 1] = c[1];
@@ -664,7 +671,7 @@ export class WindModel {
 	}
 
 	private maskKey(s: WindSettings) {
-		return JSON.stringify([s.windThreshold, s.rotorInside, s.blocked, s.search, s.terrainStrength, s.roseRotate, s.roseSharpen]);
+		return JSON.stringify([s.windThreshold, s.rotorInside, s.blocked, s.search, s.terrainStrength, s.roseRotate, s.roseSharpen, s.edgeMarginM ?? 0]);
 	}
 
 	// --- Bewertung ---------------------------------------------------------
