@@ -30,3 +30,39 @@ Stand 06.12.2026. Ergänzt [flaechenlabor.md](flaechenlabor.md) und
 
 Code: `core/measure.ts` (Längen, Format, Fang), `ui/measureLayer.ts`
 (Zustand, Kartenebenen `labor-meas-*`), Bedienung in `ui/WindStage.svelte`.
+
+## Auf gewidmete Zonen zuschneiden
+
+- **Schalter** „Auf gewidmete Zonen zuschneiden“ beim Übergang Flächenlabor →
+  Windradlabor (Kasten „Flächen fürs Windradlabor“, am Handy in der Leiste
+  über dem Sheet) und im Windradlabor unter „Flächen“ (schneidet neu zu).
+  Die Auswahl zeigt sofort, wie viel davon in Zonen liegt und wie viel
+  wegfällt (Worker `zone-info`).
+- **Wirkung:** Die gewählten Restflächen werden mit den amtlichen
+  Windkraftzonen geschnitten (`AreaModel.cutToZones`); das Windmodell
+  (`WindModel.create(…, zonen)`) bekommt nur diese Zellen. Optimierer,
+  Setzen, Potenzialfläche und Dichte gelten damit nur in den Zonen; frei
+  platzierte Anlagen außerhalb fallen beim Einschalten weg, fixierte bleiben
+  (rot, „außerhalb der gewählten Flächen“). Die Zonen sind gestrichelt
+  umrandet, die gewählten Flächen bleiben wie gehabt umrandet.
+- **Bilanz:** „x von y km² in gewidmeten Zonen · fällt weg: z km²“ (je
+  Land gezählt, `AreaModel.zoneStats`).
+- **Daten:** `flaechenlabor.json`, Block `fest`, Schlüssel `zonen`
+  (Band `official_wind_zoning`, „nur Info“, kein Ausschluss), Schema
+  `varianten-55-dez-2026`. Das Bit wird über Schlüssel bzw. Band gesucht,
+  nicht fest verdrahtet. Am TIF geprüft: Bit 14; Zellen mit Bit (1/4-Raster):
+  NÖ 29 438, Stmk 9 085, Bgld 2 642, Sbg 1 803, Ktn 836, Tirol 14, OÖ 4
+  (Randzellen), Wien/Vbg 0 – passt zum Manifest (abgedeckt NÖ, Stmk, Sbg,
+  Bgld, Ktn). Gegen das Band `official_wind_zoning` in `abschichtung.tif`
+  stimmen 95 % der Zellen überein (anderer Datenstand im Vergleich).
+- **Länder ohne Zonen** (Wien, OÖ, Tirol, Vorarlberg; `ZONE_LAENDER` in
+  `core/model.ts`): Liegt ein Teil der Auswahl dort, erscheint ein Hinweis,
+  dass die Fläche dort ganz wegfällt; liegt gar keine Zone in der Auswahl,
+  eine Warnung.
+- **Teilen-Link:** `w.zonen = true` (nur wenn an); ältere Links ohne das Feld
+  öffnen ohne Zuschnitt, ältere Versionen ignorieren das Feld.
+
+Code: `core/model.ts` (`zoneBit`, `cutToZones`, `zoneStats`), Test
+`core/zonen.test.ts`; `wind/windmodel.ts` (`create`, `selPolygons`);
+`ui/zoneText.ts`, `ui/AreaResults.svelte`, `ui/LaborApp.svelte`,
+`ui/WindStage.svelte`.

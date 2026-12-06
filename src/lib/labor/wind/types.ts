@@ -82,6 +82,8 @@ export interface WindSettings {
 	 */
 	spacingRule?: 'rose' | 'ellipse' | 'rechteck';
 	seed: number;
+	/** Gewählte Flächen auf gewidmete Windkraftzonen zuschneiden (flaechenlabor.json `fest` Schlüssel `zonen`); fehlt = aus */
+	zonen?: boolean;
 	/** Reiter „Lärm“ (nur Anzeige, wirkt nicht auf die Platzierung) */
 	noise?: NoiseSettings;
 	/** Reiter „Schatten“ (nur Anzeige) */
@@ -253,6 +255,18 @@ export interface WindInfo {
 	areaKm2: number;
 	turbine: { name: string; ratedKw: number; rotorM: number; hubM: number; source: string };
 	meanWs: [number, number];
+	/** Zuschnitt auf gewidmete Zonen (nur wenn eingeschaltet) */
+	zone?: ZoneInfo;
+}
+
+/** Gewählte Fläche, davon in gewidmeten Windkraftzonen, je Land (AreaModel.zoneStats) */
+export interface ZoneInfo {
+	selKm2: number;
+	zoneKm2: number;
+	laender: { name: string; selKm2: number; zoneKm2: number; covered: boolean }[];
+	hasBit: boolean;
+	/** Umrisse der zugeschnittenen Fläche (EPSG:31287) */
+	polys?: [number, number][][][];
 }
 
 /** Schlüssel einer Bestandsanlage: auf Meter gerundete Koordinaten (EPSG:31287). */

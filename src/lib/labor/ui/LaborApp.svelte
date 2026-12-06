@@ -28,6 +28,8 @@
 	import ExportMenu from './ExportMenu.svelte';
 	import WindStage from './WindStage.svelte';
 	import { findLaborData } from '../data';
+	import type { ZoneInfo } from '../wind/types';
+	import { zoneText } from './zoneText';
 
 
 	const st = new LaborState();
@@ -554,6 +556,13 @@
 	let windStage = $state<WindStage | null>(null);
 	/** „→ Windradlabor“: erst Flächen wählen (Auswahl von vorher bleibt), dann OK. */
 	let picking = $state(false);
+	/** Anteil der Auswahl in gewidmeten Zonen (nur während der Auswahl mit Zuschnitt) */
+	let zoneInfo = $state<ZoneInfo | null>(null);
+	$effect(() => {
+		const ids = [...st.selected];
+		if (!picking || !st.wind.zonen || !client || !ids.length) return;
+		client.request({ type: 'zone-info', ids }, 'zone-info').then((r) => (zoneInfo = r.zone)).catch(() => (zoneInfo = null));
+	});
 	function startPicking() {
 		setTool(null);
 		closePick();
@@ -734,7 +743,7 @@
 					<AreaTools {st} {meta} {tool} bind:toolBuffer onTool={setTool} onDelete={deleteEdit} onLeave={leaveArea} />
 				{:else if sheetTab === 'bilanz'}
 					{#if result}
-						<AreaResults {st} {result} {loadMs} {picking} onWind={startPicking} onOk={toWind} onCancel={() => (picking = false)} />
+						<AreaResults {st} {result} {loadMs} {picking} zone={zoneInfo} onWind={startPicking} onOk={toWind} onCancel={() => (picking = false)} />
 					{:else}<p class="pad">Rechne …</p>{/if}
 				{:else if map && client}
 					<ExportMenu {st} {client} {map} {meta} {result} getScenario={scenario} onOpen={openScenario} inline />
@@ -801,6 +810,14 @@
 					<div class="ab-t">
 						<b>Flächen fürs Windradlabor</b>
 						<span>{st.selected.length ? `${st.selected.length} Fläche${st.selected.length > 1 ? 'n' : ''} · ${Math.round(ha).toLocaleString('de-AT')} ha` : 'Restflächen auf der Karte antippen'}</span>
+						<label class="abz"
+							><input type="checkbox" checked={!!st.wind.zonen} onchange={(e) => (st.wind.zonen = (e.currentTarget as HTMLInputElement).checked)} /> Auf gewidmete Zonen zuschneiden</label
+						>
+						{#if st.wind.zonen && zoneInfo && st.selected.length}
+							{@const zt = zoneText(zoneInfo)}
+							<span class="abzi">{zt.cut}</span>
+							{#if zt.warn || zt.hint}<span class="abzi warn">{zt.warn ?? zt.hint}</span>{/if}
+						{/if}
 					</div>
 					<button class="primary" disabled={!st.selected.length} onclick={toWind}>OK</button>
 					<button class="sec" onclick={() => (picking = false)}>Abbrechen</button>
@@ -864,7 +881,7 @@
 			{#if rightOpen}
 				<aside class="right">
 					<button class="fold" onclick={() => (rightOpen = false)} title="Leiste einklappen" aria-label="Bilanz einklappen">›</button>
-					<AreaResults {st} {result} {loadMs} {picking} onWind={startPicking} onOk={toWind} onCancel={() => (picking = false)} />
+					<AreaResults {st} {result} {loadMs} {picking} zone={zoneInfo} onWind={startPicking} onOk={toWind} onCancel={() => (picking = false)} />
 				</aside>
 			{:else}
 				{@const d = result.restKm2 - result.refKm2}
@@ -1334,6 +1351,23 @@
 		display: grid;
 		font-size: 12px;
 		color: #4b5563;
+	}
+	.abz {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		min-height: 32px;
+		color: #1f2937;
+	}
+	.abz input {
+		width: 18px;
+		height: 18px;
+	}
+	.abzi {
+		font-size: 11px;
+	}
+	.abzi.warn {
+		color: #b3261e;
 	}
 	.ab-t b {
 		color: var(--text-dark, #1a1a2e);

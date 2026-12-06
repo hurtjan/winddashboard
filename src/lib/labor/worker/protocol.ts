@@ -1,6 +1,6 @@
 import type { CellRect, LaborMeta } from '../core/grid';
 import type { ComputeResult, Edit, Params, PickSourceHit, Piece } from '../core/model';
-import type { OptimizeStep, Turbine, WindSettings, Evaluation, OptimizeProgress, WindInfo, ImpactKind, ImpactField, ImpactAt, NoiseSettings, ShadowSettings, ExistingSel } from '../wind/types';
+import type { OptimizeStep, Turbine, WindSettings, Evaluation, OptimizeProgress, WindInfo, ImpactKind, ImpactField, ImpactAt, NoiseSettings, ShadowSettings, ExistingSel, ZoneInfo } from '../wind/types';
 
 export type Request =
 	| { type: 'init'; job: number; tifUrl: string; metaUrl: string }
@@ -23,6 +23,8 @@ export type Request =
 	| { type: 'impact-at'; job: number; kind: ImpactKind; x: number; y: number }
 	/** Umrisse von Siedlung und Häusern im Grünen (EPSG:31287), für Lärm/Schatten und das Lineal */
 	| { type: 'rx-outlines'; job: number }
+	/** Wie viel der gewählten Flächen in gewidmeten Windkraftzonen liegt */
+	| { type: 'zone-info'; job: number; ids: number[] }
 	| { type: 'cancel'; job: number };
 
 export interface PolygonOut {
@@ -48,6 +50,7 @@ export type Response =
 	/** field = null: abgebrochen (neuerer Auftrag) */
 	| { type: 'impact-field'; job: number; field: ImpactField | null }
 	| { type: 'impact-at'; job: number; at: ImpactAt }
+	| { type: 'zone-info'; job: number; zone: ZoneInfo }
 	| { type: 'rx-outlines'; job: number; siedlung: [number, number][][][]; hig: [number, number][][][] }
 	| { type: 'error'; job: number; message: string };
 

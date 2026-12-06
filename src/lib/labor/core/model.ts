@@ -33,6 +33,22 @@ export type PickSourceHit =
 	| { family: FamilyKey; fest?: undefined; label: string; cells: number; ha: number; polys: [number, number][][][] }
 	| { fest: string; family?: undefined; label: string; cells: number; ha: number; polys: [number, number][][][] };
 
+/**
+ * Länder mit amtlichen Windkraftzonen im Band `official_wind_zoning` (laut
+ * Manifest des Produzenten, Schema varianten-55-dez-2026; am TIF geprüft:
+ * Zellen mit Zonenbit liegen in NÖ, Stmk, Bgld, Sbg, Ktn). Wien, OÖ, Tirol
+ * und Vorarlberg haben keine.
+ */
+export const ZONE_LAENDER = ['Niederösterreich', 'Steiermark', 'Salzburg', 'Burgenland', 'Kärnten'];
+
+export interface ZoneStats {
+	selKm2: number;
+	zoneKm2: number;
+	laender: { name: string; selKm2: number; zoneKm2: number; covered: boolean }[];
+	/** Produkt hat ein Zonenbit */
+	hasBit: boolean;
+}
+
 export type EditKind ='add' | 'remove' | 'exclude' | 'release';
 
 export interface Edit {
@@ -651,6 +667,51 @@ export class AreaModel {
 		const hig = rx.hig.slice();
 		for (let i = 0; i < hig.length; i++) if (rx.siedlung[i]) hig[i] = 0;
 		return { siedlung: trace(rx.siedlung), hig: trace(hig) };
+	}
+
+	/** Bit der amtlichen Windkraftzonen in `fest` (Schlüssel `zonen` bzw. Band `official_wind_zoning`), sonst undefined */
+	zoneBit(): number | undefined {
+		return this.meta.fest.find((f) => f.key === 'zonen' || f.band === 'official_wind_zoning')?.bit;
+	}
+
+	/**
+	 * Auswahl auf gewidmete Windkraftzonen zuschneiden: Zellen der Auswahl ohne
+	 * Zonenbit fallen weg. Ohne Zonenbit im Produkt bleibt die Auswahl leer.
+	 */
+	cutToZones(sel: Uint8Array): Uint8Array {
+		const b = this.zoneBit();
+		const out = new Uint8Array(sel.length);
+		if (b === undefined) return out;
+		const f = this.data.fest;
+		for (let i = 0; i < sel.length; i++) if (sel[i] && (f[i] >> b) & 1) out[i] = 1;
+		return out;
+	}
+
+	/** Gewählte Fläche, davon in Zonen, und je Land (für Bilanz und Hinweis) */
+	zoneStats(ids: number[]): ZoneStats {
+		const sel = this.selectionMask(ids);
+		const cut = this.cutToZones(sel);
+		const km2 = (this.meta.pixel_m * this.meta.pixel_m) / 1e6;
+		const perLand = new Map<number, { sel: number; zone: number }>();
+		let nSel = 0, nZone = 0;
+		for (let i = 0; i < sel.length; i++) {
+			if (!sel[i]) continue;
+			nSel++;
+			if (cut[i]) nZone++;
+			const l = this.data.land[i];
+			let e = perLand.get(l);
+			if (!e) perLand.set(l, (e = { sel: 0, zone: 0 }));
+			e.sel++;
+			if (cut[i]) e.zone++;
+		}
+		const laender = [...perLand.entries()]
+			.filter(([l]) => l > 0)
+			.map(([l, e]) => {
+				const name = this.meta.laender[String(l)] ?? String(l);
+				return { name, selKm2: e.sel * km2, zoneKm2: e.zone * km2, covered: ZONE_LAENDER.includes(name) };
+			})
+			.sort((a, b) => b.selKm2 - a.selKm2);
+		return { selKm2: nSel * km2, zoneKm2: nZone * km2, laender, hasBit: this.zoneBit() !== undefined };
 	}
 
 	/** Maske der gewählten Restflächen (für Stufe 2). */

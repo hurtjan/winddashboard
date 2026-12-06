@@ -50,6 +50,7 @@ export function defaultWindSettings(): WindSettings {
 		existingMode: 'alle',
 		ignoredExisting: [],
 		seed: 1,
+		zonen: false,
 		noise: { ...DEFAULT_NOISE },
 		shadow: { ...DEFAULT_SHADOW }
 	};

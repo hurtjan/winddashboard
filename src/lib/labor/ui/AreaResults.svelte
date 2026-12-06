@@ -2,6 +2,8 @@
 	import type { ComputeResult } from '../core/model';
 	import type { LaborState } from '../state.svelte';
 	import { DIFF_GAINED, DIFF_LOST, swatch } from './palette';
+	import type { ZoneInfo } from '../wind/types';
+	import { zoneText } from './zoneText';
 
 	let {
 		st,
@@ -10,7 +12,8 @@
 		picking,
 		onWind,
 		onOk,
-		onCancel
+		onCancel,
+		zone = null
 	}: {
 		st: LaborState;
 		result: ComputeResult;
@@ -20,7 +23,10 @@
 		onWind: () => void;
 		onOk: () => void;
 		onCancel: () => void;
+		/** Anteil der Auswahl in gewidmeten Zonen (für den Schalter) */
+		zone?: ZoneInfo | null;
 	} = $props();
+	const zt = $derived(zone ? zoneText(zone) : null);
 
 	const fmt = (v: number, d = 1) => v.toLocaleString('de-AT', { minimumFractionDigits: d, maximumFractionDigits: d });
 	const delta = $derived(result.restKm2 - result.refKm2);
@@ -63,6 +69,15 @@
 					? `${st.selected.length} Fläche${st.selected.length > 1 ? 'n' : ''} · ${fmt(selHa, 0)} ha`
 					: 'Noch keine Fläche gewählt'}
 			</p>
+			<label class="chk zon">
+				<input type="checkbox" checked={!!st.wind.zonen} onchange={(e) => (st.wind.zonen = (e.currentTarget as HTMLInputElement).checked)} />
+				Auf gewidmete Zonen zuschneiden
+			</label>
+			{#if st.wind.zonen && zt && st.selected.length}
+				<p class="zinfo">{zt.cut}</p>
+				{#if zt.hint}<p class="zinfo">{zt.hint}</p>{/if}
+				{#if zt.warn}<p class="zwarn">{zt.warn}</p>{/if}
+			{/if}
 			<div class="btns">
 				<button class="primary" disabled={!st.selected.length} onclick={onOk}>OK</button>
 				<button class="sec" onclick={onCancel}>Abbrechen</button>
@@ -149,6 +164,17 @@
 		margin: 0;
 		font-size: 12px;
 		color: #4b5563;
+	}
+	.zon {
+		font-size: 12px;
+		margin-top: 0.1rem;
+	}
+	.pick .zinfo {
+		font-size: 11px;
+	}
+	.pick .zwarn {
+		font-size: 11px;
+		color: #b3261e;
 	}
 	.pick .selinfo {
 		font-weight: 600;

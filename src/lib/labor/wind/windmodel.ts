@@ -24,7 +24,7 @@
 import { openTiff } from '../core/rangeTiff';
 import type { AreaModel, Piece } from '../core/model';
 import { edtSquared } from '../core/edt';
-import { fillPolygon, labelComponents } from '../core/raster';
+import { fillPolygon, labelComponents, traceComponents, ringsToPolygons } from '../core/raster';
 import { toLonLat } from '../core/grid';
 import { toPhysical, windSkala, type RasterBand } from '../core/scaled';
 import { REST_RGBA, WIND_BLOCKED, WIND_LEE, WIND_LOW } from '../ui/palette';
@@ -110,9 +110,10 @@ export class WindModel {
 
 	private constructor(private area: AreaModel) {}
 
-	static async create(area: AreaModel, ids: number[], init: Init): Promise<WindModel> {
+	static async create(area: AreaModel, ids: number[], init: Init, zonen = false): Promise<WindModel> {
 		const m = new WindModel(area);
-		m.sel = area.selectionMask(ids);
+		// Zuschnitt auf gewidmete Windkraftzonen: Optimierer und Platzieren nur dort
+		m.sel = zonen ? area.cutToZones(area.selectionMask(ids)) : area.selectionMask(ids);
 		m.initSelBox();
 		m.osm = init.osmTurbines;
 		await m.loadWind(init.windTifUrl);
@@ -626,6 +627,16 @@ export class WindModel {
 		const r = Math.floor((meta.origin[1] - y) / WIND_CELL) - this.wr0;
 		if (c < 0 || r < 0 || c >= this.ww || r >= this.wh) return null;
 		return this.windCell(r * this.ww + c);
+	}
+
+	/** Umrisse der wirksamen Auswahl (nach Zuschnitt), EPSG:31287 */
+	selPolygons(): [number, number][][][] {
+		const a = this.area;
+		const { labels } = labelComponents(this.sel, a.w, a.h);
+		const out: [number, number][][][] = [];
+		for (const rings of traceComponents(labels, a.w, a.h).values())
+			for (const p of ringsToPolygons(rings)) out.push(p.map((r) => r.map(([cx, cy]) => a.toXY(cx, cy))));
+		return out;
 	}
 
 	info(s: WindSettings): WindInfo {

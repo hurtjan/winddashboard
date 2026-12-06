@@ -23,6 +23,7 @@
 	import { processRose, roseSpacingWeights, requiredDistance } from '../wind/spacing';
 	import { Measure, type MeasureInfo } from './measureLayer';
 	import { fmtLen, type XY } from '../core/measure';
+	import { zoneText } from './zoneText';
 
 	let { st, map, client, meta, onBack }: { st: LaborState; map: MlMap; client: LaborClient; meta: LaborMeta; onBack: () => void } =
 		$props();
@@ -321,7 +322,7 @@
 		if (optimizing) client.send({ type: 'cancel' });
 		L.removePieces(map, 'labor-wind');
 		L.removePieces(map, 'labor-gwa');
-		L.removeLayers(map, ['labor-gwa-outline']);
+		L.removeLayers(map, ['labor-gwa-outline', 'labor-zone']);
 		L.removeLayers(map, [
 			'labor-turb-lock',
 			'labor-turb-pct',
@@ -1223,6 +1224,24 @@
 		if (windMode !== 'aus') setWindMode(windMode);
 		evaluate();
 	}
+	/** Zuschnitt auf gewidmete Zonen ein/aus: Windmodell mit neuer Maske */
+	async function setZonen(on: boolean) {
+		st.wind.zonen = on;
+		await reinitWind();
+	}
+	/** Umriss der zugeschnittenen Fläche (gestrichelt) */
+	function drawZone() {
+		const z = info?.zone?.polys;
+		if (!st.wind.zonen || !z) return L.removeLayers(map, ['labor-zone']);
+		L.setOutline(map, 'labor-zone', [z], '#0f766e', 2.2);
+		map.setPaintProperty('labor-zone', 'line-dasharray', [2, 1.2]);
+	}
+	$effect(() => {
+		void info?.zone;
+		void st.wind.zonen;
+		if (info) drawZone();
+	});
+
 	async function removeArea(id: number) {
 		if (st.selected.length <= 1) return flash('Mindestens eine Fläche muss gewählt bleiben');
 		checkpoint2();
@@ -1301,6 +1320,16 @@
 				</button>
 			</div>
 			{#if addingArea}<p class="hint">Restfläche auf der Karte anklicken. Klick auf eine gewählte Fläche wählt sie ab.</p>{/if}
+			<label class="chk zon">
+				<input type="checkbox" checked={!!st.wind.zonen} disabled={optimizing} onchange={(e) => setZonen((e.currentTarget as HTMLInputElement).checked)} />
+				Auf gewidmete Zonen zuschneiden
+			</label>
+			{#if st.wind.zonen && info?.zone}
+				{@const zt = zoneText(info.zone)}
+				<p class="small muted">{zt.cut}. Optimierer und Setzen nur in den Zonen (gestrichelt).</p>
+				{#if zt.hint}<p class="small muted">{zt.hint}</p>{/if}
+				{#if zt.warn}<p class="small warn">{zt.warn}</p>{/if}
+			{/if}
 		</div>
 	</section>
 {/snippet}
@@ -1945,6 +1974,11 @@
 		gap: 0.35rem;
 		font-size: 0.8rem;
 		margin-bottom: 0.3rem;
+	}
+	.chk.zon {
+		margin-top: 0.5rem;
+		font-size: 11.5px;
+		color: #1f2937;
 	}
 	.selbox {
 		margin-top: 0.5rem;

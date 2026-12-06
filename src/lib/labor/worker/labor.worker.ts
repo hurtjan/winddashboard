@@ -157,13 +157,15 @@ self.onmessage = async (ev: MessageEvent<Request>) => {
 			}
 			case 'wind-init': {
 				if (!model) throw new Error('kein Gebiet');
-				wind = await WindModel.create(model, msg.ids, msg);
+				const zonen = !!msg.settings.zonen;
+				wind = await WindModel.create(model, msg.ids, msg, zonen);
 				{
 					const w = wind;
 					impact = new ImpactModel(model, (x, y) => w.heightAt(x, y));
 					impact.existing = msg.osmTurbines;
 				}
 				const info = wind.info(msg.settings);
+				if (zonen) info.zone = { ...model.zoneStats(msg.ids), polys: wind.selPolygons() };
 				post({ type: 'wind-ready', job: msg.job, info }, info.pieces.map((p) => p.rgba.buffer));
 				break;
 			}
@@ -225,6 +227,11 @@ self.onmessage = async (ev: MessageEvent<Request>) => {
 			case 'impact-at': {
 				const at = impact?.at(msg.kind, msg.x, msg.y) ?? { kind: msg.kind, value: null, parts: [] };
 				post({ type: 'impact-at', job: msg.job, at });
+				break;
+			}
+			case 'zone-info': {
+				const z = model?.zoneStats(msg.ids) ?? { selKm2: 0, zoneKm2: 0, laender: [], hasBit: false };
+				post({ type: 'zone-info', job: msg.job, zone: z });
 				break;
 			}
 			case 'rx-outlines': {

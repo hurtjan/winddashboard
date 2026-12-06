@@ -212,7 +212,8 @@ const WIND_ENUM: Record<string, readonly string[]> = {
 	superposition: ['linear', 'quadratisch'],
 	spacingRule: ['rose', 'ellipse', 'rechteck']
 };
-const WIND_BOOL = ['freeSpacing', 'rotorInside'];
+/** zonen: Zuschnitt auf gewidmete Zonen (seit 12/2026; fehlt = aus) */
+const WIND_BOOL = ['freeSpacing', 'rotorInside', 'zonen'];
 
 /** Siedlung/HiG in Lärm/Schatten (seit 12/2026): Ansicht und Umrisse; fehlen = Vorgaben */
 function readRx(v: Record<string, unknown>, out: { ansicht?: 'feld' | 'quellen'; umrisse?: boolean }) {
