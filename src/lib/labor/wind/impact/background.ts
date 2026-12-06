@@ -1,6 +1,7 @@
 /**
  * Hintergrundlärm L95 (nachts) aus `hintergrund_l95.tif`: uint8, Wert × skala_db = dB(A),
- * 0 = keine Daten, gleiches 25-m-Gitter wie flaechenlabor.tif. Je Windfall ein Band.
+ * 0 = keine Daten, gleiches 25-m-Gitter wie flaechenlabor.tif. Je Windfall ein Band; mit
+ * `dateien` in der JSON je Windfall eine eigene Datei (COG, einbandig), sonst alle in einer.
  */
 export const BG_FILE = 'hintergrund_l95';
 
@@ -11,6 +12,8 @@ export interface BgMeta {
 	height: number;
 	skala_db: number;
 	baender: string[];
+	/** je Band eine eigene einbandige Datei (gleiche Reihenfolge wie `baender`), relativ zur JSON */
+	dateien?: string[];
 	windfaelle_m_s_nabe_150m: number[];
 	quelle?: string;
 	weitergabe?: string;

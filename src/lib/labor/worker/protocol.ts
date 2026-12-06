@@ -56,6 +56,8 @@ export type Response =
 	| { type: 'wind-at'; job: number; ws: number | null; flh: number | null }
 	/** field = null: abgebrochen (neuerer Auftrag) */
 	| { type: 'impact-field'; job: number; field: ImpactField | null }
+	/** Zwischenstand einer Lärm-/Schattenrechnung (z. B. Hintergrundkarte wird geladen) */
+	| { type: 'impact-status'; job: number; text: string }
 	| { type: 'impact-at'; job: number; at: ImpactAt }
 	| { type: 'zone-info'; job: number; zone: ZoneInfo }
 	| { type: 'rx-outlines'; job: number; siedlung: [number, number][][][]; hig: [number, number][][][] }

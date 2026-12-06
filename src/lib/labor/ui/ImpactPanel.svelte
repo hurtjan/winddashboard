@@ -95,13 +95,17 @@
 	let seq = 0;
 
 	const own = $derived(turbines.filter((t) => !t.existing));
+	/** Hintergrund (ohne Windräder) braucht keine eigenen Anlagen */
+	const bgOnly = $derived(kind === 'laerm' && noise.anzeige === 'hintergrund');
+	/** Zwischenstand aus dem Worker (z. B. Hintergrundkarte wird geladen) */
+	let busyText = $state('');
 	const num = $derived(new Map(turbines.map((t, i) => [t.id, i + 1])));
 	const unitOf = (k: ImpactKind) => (k === 'laerm' ? 'dB' : 'h');
 	const fmt = (v: number, d = 1) => v.toLocaleString('de-AT', { minimumFractionDigits: d, maximumFractionDigits: d });
 
 	async function run() {
 		const my = ++seq;
-		if (!own.length) {
+		if (!own.length && !bgOnly) {
 			hideImpact(map);
 			fieldOn = false;
 			stats = null;
@@ -109,6 +113,7 @@
 			return;
 		}
 		busy = true;
+		busyText = '';
 		refining = false;
 		error = '';
 		try {
@@ -212,14 +217,19 @@
 
 	onMount(() => {
 		loadRx();
+		offStatus = client.on((m) => {
+			if (m.type === 'impact-status' && busy) busyText = m.text;
+		});
 		map.on('mousemove', hover);
 		map.on('click', hover);
 		map.on('mouseout', out);
 		map.on('impacttap' as never, tap as never);
 		map.on('movestart', clear);
 	});
+	let offStatus: (() => void) | null = null;
 	onDestroy(() => {
 		alive = false;
+		offStatus?.();
 		if (timer) clearTimeout(timer);
 		map.off('mousemove', hover);
 		map.off('click', hover);
@@ -235,14 +245,14 @@
 {@render children?.()}
 
 <div class="status small muted">
-	{#if !own.length}
+	{#if !own.length && !bgOnly}
 		Noch keine Windräder gesetzt.
 	{:else if busy}
-		<span class="spin" aria-hidden="true"></span> {refining ? 'Grob (50 m) gezeigt, verfeinere auf 25 m' : `Rechne für ${own.length} ${own.length === 1 ? 'Windrad' : 'Windräder'}`} …
+		<span class="spin" aria-hidden="true"></span> {busyText ? busyText : refining ? 'Grob (50 m) gezeigt, verfeinere auf 25 m' : own.length ? `Rechne für ${own.length} ${own.length === 1 ? 'Windrad' : 'Windräder'}` : 'Rechne'} …
 	{:else if error}
 		<span class="warn">Fehler: {error}</span>
 	{:else if stats}
-		{own.length} {own.length === 1 ? 'Windrad' : 'Windräder'}{stats.exN ? ` + ${stats.exN} Bestand` : ''} · Raster {stats.cs} m · {fmt(stats.ms / 1000, 2)} s · {kind === 'laerm' && stats.anzeige === 'hintergrund' ? 'Hintergrund höchstens' : kind === 'laerm' && stats.anzeige === 'zusatz' ? 'Zusatz höchstens +' : 'höchstens'} {fmt(stats.max, kind === 'laerm' ? 1 : 0)} {kind === 'laerm' && stats.anzeige === 'hintergrund' ? 'dB(A)' : unit}
+		{own.length ? `${own.length} ${own.length === 1 ? 'Windrad' : 'Windräder'}` : 'ohne eigene Windräder'}{stats.exN ? ` + ${stats.exN} Bestand` : ''} · Raster {stats.cs} m · {fmt(stats.ms / 1000, 2)} s · {kind === 'laerm' && stats.anzeige === 'hintergrund' ? 'Hintergrund höchstens' : kind === 'laerm' && stats.anzeige === 'zusatz' ? 'Zusatz höchstens +' : 'höchstens'} {fmt(stats.max, kind === 'laerm' ? 1 : 0)} {kind === 'laerm' && stats.anzeige === 'hintergrund' ? 'dB(A)' : unit}
 	{/if}
 </div>
 {#if stats?.note}<p class="small warn">{stats.note}</p>{/if}

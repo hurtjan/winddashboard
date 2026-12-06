@@ -99,45 +99,60 @@ let bgMeta: Promise<BgMeta | null> | null = null;
 let bgFor: ImpactModel | null = null;
 const bgBands = new Map<number, Promise<Background | null>>();
 
-/** Lädt das Band zum Wind `ws` (nur das Fenster des Gebiets samt Rand, per Range) und setzt es im Modell. */
-async function loadBackground(im: ImpactModel, ws: number) {
+/**
+ * Lädt das Band zum Wind `ws` (nur das Fenster des Gebiets samt Rand, per Range) und setzt es im Modell.
+ * Je Windfall eine eigene Datei (`dateien` in der JSON, einbandig); ältere Ausgabe: ein Band je Windfall in einer Datei.
+ * Fehlschlag wird nicht gemerkt: der nächste Auftrag versucht es neu. `onLoad` meldet, dass (neu) geladen wird.
+ */
+async function loadBackground(im: ImpactModel, ws: number, onLoad?: () => void) {
 	if (bgFor !== im) {
 		bgFor = im;
 		bgBands.clear();
 	}
-	bgMeta ??= fetch(new URL(`${BG_FILE}.json`, metaBase).href)
+	bgMeta ??= fetch(new URL(`${BG_FILE}.json`, metaBase).href, { cache: 'no-cache' })
 		.then((r) => (r.ok ? (r.json() as Promise<BgMeta>) : null))
 		.catch(() => null);
 	const m = await bgMeta;
 	if (!m) {
+		bgMeta = null;
 		im.background = null;
 		im.backgroundId = '';
+		im.backgroundError = 'hintergrund_l95.json nicht erreichbar';
 		return;
 	}
 	const band = bgBandIndex(ws, m.windfaelle_m_s_nabe_150m);
+	const file = m.dateien?.[band] ?? `${BG_FILE}.tif`;
+	const sample = m.dateien?.[band] ? 0 : band;
 	let p = bgBands.get(band);
 	if (!p) {
+		onLoad?.();
 		p = (async () => {
-			try {
-				const g = im.grid(25);
-				const px = m.pixel_m;
-				const c0 = Math.max(0, Math.floor((g.x0 - m.origin[0]) / px) - 1);
-				const c1 = Math.min(m.width, Math.ceil((g.x0 + g.w * g.cs - m.origin[0]) / px) + 1);
-				const r0 = Math.max(0, Math.floor((m.origin[1] - g.y0) / px) - 1);
-				const r1 = Math.min(m.height, Math.ceil((m.origin[1] - (g.y0 - g.h * g.cs)) / px) + 1);
-				if (c1 <= c0 || r1 <= r0) return null;
-				const img = await (await openFile(`${BG_FILE}.tif`)).getImage();
-				const ras = (await img.readRasters({ window: [c0, r0, c1, r1], samples: [band], interleave: false })) as unknown as Uint8Array[];
-				return new Background(m, band, c0, r0, c1 - c0, r1 - r0, new Uint8Array(ras[0]));
-			} catch {
-				return null;
-			}
+			const g = im.grid(25);
+			const px = m.pixel_m;
+			const c0 = Math.max(0, Math.floor((g.x0 - m.origin[0]) / px) - 1);
+			const c1 = Math.min(m.width, Math.ceil((g.x0 + g.w * g.cs - m.origin[0]) / px) + 1);
+			const r0 = Math.max(0, Math.floor((m.origin[1] - g.y0) / px) - 1);
+			const r1 = Math.min(m.height, Math.ceil((m.origin[1] - (g.y0 - g.h * g.cs)) / px) + 1);
+			if (c1 <= c0 || r1 <= r0) return null;
+			const img = await (await openFile(file)).getImage();
+			const ras = (await img.readRasters({ window: [c0, r0, c1, r1], samples: [sample], interleave: false })) as unknown as Uint8Array[];
+			return new Background(m, band, c0, r0, c1 - c0, r1 - r0, new Uint8Array(ras[0]));
 		})();
 		bgBands.set(band, p);
 	}
-	const bg = await p;
-	im.background = bg ? (x, y) => bg.at(x, y) : null;
-	im.backgroundId = bg ? bg.bandName : '';
+	try {
+		const bg = await p;
+		im.background = bg ? (x, y) => bg.at(x, y) : null;
+		im.backgroundId = bg ? bg.bandName : '';
+		im.backgroundError = bg ? '' : 'Gebiet außerhalb der Hintergrundkarte';
+	} catch (e) {
+		// nicht merken: beim nächsten Mal neu öffnen und lesen
+		if (bgBands.get(band) === p) bgBands.delete(band);
+		files.delete(file);
+		im.background = null;
+		im.backgroundId = '';
+		im.backgroundError = String((e as Error)?.message ?? e).split('\n')[0] || 'Ladefehler';
+	}
 }
 
 self.onmessage = async (ev: MessageEvent<Request>) => {
@@ -276,7 +291,8 @@ self.onmessage = async (ev: MessageEvent<Request>) => {
 				const job = msg.job;
 				const ctl = { aborted: () => job < latestImpact, tick };
 				await tick(); // neuere Aufträge zuerst sehen
-				if (msg.kind === 'laerm' && (msg.noise.anzeige === 'zusatz' || msg.noise.anzeige === 'hintergrund')) await loadBackground(impact, msg.noise.ws);
+				if (msg.kind === 'laerm' && (msg.noise.anzeige === 'zusatz' || msg.noise.anzeige === 'hintergrund'))
+					await loadBackground(impact, msg.noise.ws, () => post({ type: 'impact-status', job, text: 'Hintergrundkarte wird geladen' }));
 				const f =
 					job < latestImpact
 						? null

@@ -184,6 +184,8 @@ export class ImpactModel {
 	background: ((x: number, y: number) => number | null) | null = null;
 	/** Kennung des geladenen Bands (gehört zum Cache-Schlüssel) */
 	backgroundId = '';
+	/** Grund, wenn der Hintergrund nicht geladen werden konnte */
+	backgroundError = '';
 
 	private rxCache = new Map<string, Receptors>();
 
@@ -356,7 +358,7 @@ export class ImpactModel {
 		}
 		if (s.anzeige === 'zusatz' || s.anzeige === 'hintergrund') {
 			if (!this.background) {
-				note = 'Hintergrunddaten nicht verfügbar – angezeigt wird der Pegel der Windräder.';
+				note = `Hintergrundkarte nicht verfügbar${this.backgroundError ? ` (${this.backgroundError})` : ''} – angezeigt wird der Pegel der Windräder.`;
 				shown = 'pegel';
 			} else {
 				const bg = this.background;
