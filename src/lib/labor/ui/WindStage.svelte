@@ -24,6 +24,7 @@
 	import { Measure, type MeasureInfo } from './measureLayer';
 	import { fmtLen, type XY } from '../core/measure';
 	import { zoneText } from './zoneText';
+	import { tapAction } from './tapAction';
 
 	let { st, map, client, meta, onBack }: { st: LaborState; map: MlMap; client: LaborClient; meta: LaborMeta; onBack: () => void } =
 		$props();
@@ -77,6 +78,11 @@
 		['bestand', 'Bestand'],
 		['messen', 'Messen']
 	];
+	/** Setzen aus (Knopf „Selbst setzen“ und Modus „Setzen“ sind derselbe Zustand) */
+	function stopPlacing() {
+		if (tmode === 'setzen') tmode = 'auswahl';
+		placing = false;
+	}
 	function setTmode(m: TMode) {
 		tmode = m;
 		placing = m === 'setzen';
@@ -815,26 +821,27 @@
 		const tap = ([px, py]: [number, number], own: string | null) => {
 			const l = map.unproject([px, py]);
 			const [x, y] = toLambert(l.lng, l.lat);
-			if (measuring) return meas?.add(l, 22);
-			if (impactTab && !own) {
+			const act = tapAction({ measuring, impactTab: !!impactTab, tmode, placing, own: !!own });
+			if (act === 'messen') return meas?.add(l, 22);
+			if (act === 'wert') {
 				// Reiter Lärm/Schatten: Tippen zeigt den Wert an der Stelle (kein Setzen)
 				const r = el.getBoundingClientRect();
 				map.fire('impacttap' as never, { point: { x: px, y: py }, lngLat: l, originalEvent: { clientX: px + r.left, clientY: py + r.top } } as never);
 				return;
 			}
-			if (tmode === 'bestand') {
+			if (act === 'bestand') {
 				const ex = nearestTurbine(px, py, false);
 				if (ex) toggleExisting(ex.slice(3));
 				else flash('Graue Bestandsanlage antippen');
 				return;
 			}
-			if (tmode === 'flaechen') return void toggleAreaAt(x, y);
-			if (own) {
+			if (act === 'flaeche') return void toggleAreaAt(x, y);
+			if (act === 'auswaehlen') {
 				selectedId = own;
 				drawTurbines();
 				return;
 			}
-			if (tmode === 'setzen') return placeAt(x, y);
+			if (act === 'setzen') return placeAt(x, y);
 			// Auswählen: Tippen ins Leere hebt die Auswahl auf und zeigt den Windwert
 			if (selectedId) {
 				selectedId = null;
@@ -1035,7 +1042,7 @@
 	function optimize(step: 'alles' | 'start' | 'abkuehlen' = 'alles') {
 		if (optimizing) return;
 		optimizing = true;
-		placing = false;
+		stopPlacing();
 		optPhase = step === 'abkuehlen' ? 'Abkühlen …' : 'Start …';
 		checkpoint2(); // ein Schritt je Optimierung
 		st.wind.seed = (st.wind.seed % 100000) + 1;
@@ -1068,7 +1075,7 @@
 	function startPoly(kind: 'blocked' | 'search') {
 		stopDraw?.();
 		drawingKind = kind;
-		placing = false;
+		stopPlacing();
 		drawN = 0;
 		stopDraw = drawCtl = drawPolygon(
 			map,
@@ -1315,7 +1322,7 @@
 				</div>
 			{/each}
 			<div class="lrow flex items-start gap-1" class:active={addingArea}>
-				<button class="flex-1 text-left" style="font-size:11px;color:#1e3689;" disabled={optimizing} onclick={() => ((addingArea = !addingArea), (placing = false))}>
+				<button class="flex-1 text-left" style="font-size:11px;color:#1e3689;" disabled={optimizing} onclick={() => (stopPlacing(), (addingArea = !addingArea))}>
 					＋ Fläche hinzufügen
 				</button>
 			</div>
@@ -1373,7 +1380,7 @@
 	<section>
 		<h3>Platzieren</h3>
 		<div class="btns">
-			<button class:on={placing} onclick={() => (placing = !placing)} disabled={optimizing}>{placing ? '✓ Selbst setzen' : 'Selbst setzen'}</button>
+			<button class:on={placing} onclick={() => setTmode(placing ? 'auswahl' : 'setzen')} disabled={optimizing}>{placing ? '✓ Selbst setzen' : 'Selbst setzen'}</button>
 			{#if optimizing}
 				<button class="primary" onclick={stop}>Stopp</button>
 			{:else}
@@ -1411,7 +1418,7 @@
 			<button class="link small" onclick={() => (optLog = [])}>Protokoll leeren</button>
 		{/if}
 		<p class="small muted">
-			Klick setzt (fixiert), Ziehen verschiebt, Klick auf eine Anlage wählt sie. Taste <b>L</b> fixiert oder löst die ausgewählte Anlage, Entf löscht sie. Unzulässige Stellen rasten nicht ein. Fixierte Anlagen
+			{#if device.touch}Mit „Selbst setzen“ (oder Modus „Setzen“) setzt Tippen ein Windrad (fixiert); Tippen auf eine Anlage wählt sie, langes Drücken zieht sie.{:else}Klick setzt (fixiert), Ziehen verschiebt, Klick auf eine Anlage wählt sie. Taste <b>L</b> fixiert oder löst die ausgewählte Anlage, Entf löscht sie.{/if} Unzulässige Stellen rasten nicht ein. Fixierte Anlagen
 			bewegt der Optimierer nicht; erneutes Optimieren sucht von der jetzigen Anordnung weiter.
 		</p>
 		<div class="btns small">
