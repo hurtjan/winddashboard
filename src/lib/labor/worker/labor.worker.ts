@@ -180,13 +180,13 @@ self.onmessage = async (ev: MessageEvent<Request>) => {
 				latestJob = Math.max(latestJob, msg.job);
 				const job = msg.job;
 				// Ziel ist immer die Kostendeckung (alte Szenarien können anderes enthalten)
-				// Alte Szenarien ohne die Felder: Vorgaben (Überschuss, Grenzertrag 80 %)
+				// Alte Szenarien ohne die Felder: Vorgaben (Überschuss); ein altes Feld
+				// „minMarginal“ wirkt nicht mehr (rein wirtschaftliche Auswahl)
 				const settings = {
 					...msg.settings,
 					objective: 'kostendeckung' as const,
 					economy: msg.settings.economy ?? ECONOMY_PRESETS.mittel,
-					costObjective: msg.settings.costObjective ?? ('ueberschuss' as const),
-					minMarginal: msg.settings.minMarginal ?? 0.8
+					costObjective: msg.settings.costObjective ?? ('ueberschuss' as const)
 				};
 				await wind.optimize(msg.turbines, settings, msg.budgetMs, {
 					aborted: () => job < latestJob,

@@ -1478,17 +1478,19 @@
 			<input type="range" min="0.5" max="1" step="0.01" bind:value={st.wind.windThreshold} />
 			<small>Standorte nur, wo der Bruttoertrag mindestens diesen Anteil des besten Standorts (95. Perzentil) erreicht. Grau = zu wenig Wind.</small>
 		</label>
-		<label class="sl">
-			<span>Mindest-Grenzertrag <b>{Math.round((st.wind.minMarginal ?? 0.8) * 100)} %</b></span>
-			<input type="range" min="0.5" max="1" step="0.01" bind:value={st.wind.minMarginal} />
-			<small>Eine Anlage kommt nur dazu, wenn sie nach Abzug der Verluste, die sie den anderen verursacht, mindestens diesen Anteil ihres freien Ertrags bringt.</small>
-		</label>
 		<label class="chk"><input type="checkbox" bind:checked={st.wind.rotorInside} /> ganzer Rotor in der Fläche (sonst nur der Turm)</label>
 		<label class="row">
 			Nachlaufmodell
 			<select bind:value={st.wind.wake}>
 				<option value="gauss">Gauß (Bastankhah & Porté-Agel)</option>
 				<option value="jensen">Jensen/Park (k = 0,075)</option>
+			</select>
+		</label>
+		<label class="row">
+			Überlagerung
+			<select value={st.wind.superposition ?? 'quadratisch'} onchange={(e) => (st.wind.superposition = (e.currentTarget as HTMLSelectElement).value as 'linear' | 'quadratisch')}>
+				<option value="quadratisch">quadratisch (Vorgabe)</option>
+				<option value="linear">linear (strenger)</option>
 			</select>
 		</label>
 		{#if st.wind.wake === 'gauss'}

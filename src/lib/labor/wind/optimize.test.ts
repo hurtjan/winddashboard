@@ -37,7 +37,6 @@ const settings = (over: Partial<WindSettings> = {}): WindSettings => ({
 	search: [],
 	objective: 'kostendeckung',
 	economy: { minFlh: 2050, fixShare: 1.5, parkDistM: 1500 },
-	minMarginal: 0.9,
 	seed: 7,
 	...over
 });
@@ -110,7 +109,7 @@ describe('Optimierer bleibt in der Fläche', () => {
 				}
 			turbines = all[all.length - 1].turbines;
 		}
-	});
+	}, 30000);
 	it('Bewertung markiert Anlagen außerhalb als ungültig', () => {
 		const area = synthArea();
 		const sel = synthSel(area);
@@ -170,7 +169,7 @@ describe('Regeln: Rechteckabstand, Grenzertrag, Kostendeckung', () => {
 		// mehrere kleine Flächen: dort unterscheiden sich die Ziele grundsätzlich
 		const area = bigArea();
 		const wm = WindModel.forTest(area, shapes(area).klein_5x20_150ha, 7.8, 2.0, 200, ROSE);
-		const base = { ...BASE, windThreshold: 0, minMarginal: 0 };
+		const base = { ...BASE, windThreshold: 0 };
 		const e = await run(wm, { ...base, objective: 'ertrag' }, 1500);
 		const u = await run(wm, { ...base, costObjective: 'ueberschuss' }, 1500);
 		const q = await run(wm, { ...base, costObjective: 'quote' }, 1500);
@@ -180,13 +179,15 @@ describe('Regeln: Rechteckabstand, Grenzertrag, Kostendeckung', () => {
 		expect(cov(q).coverage).toBeGreaterThan(cov(u).coverage - 0.02);
 		expect(cov(u).surplus).toBeGreaterThan(cov(q).surplus);
 	}, 30000);
-	it('Ergebnis hält den Mindest-Grenzertrag', async () => {
+	it('keine feste Regel: Wegfall keiner einzelnen Anlage erhöht den Überschuss', async () => {
 		const area = synthArea();
 		const wm = WindModel.forTest(area, synthSel(area), 7.8, 2.0, 200, rose);
 		const s = settings({ windThreshold: 0, objective: 'kostendeckung', economy: ECONOMY_PRESETS.mittel });
 		const p = await run(wm, s, 600);
-		for (const m of wm.marginalShares(p.turbines, s)) expect(m).toBeGreaterThanOrEqual(s.minMarginal - 1e-6);
-	});
+		const sur = (ts: typeof p.turbines) => wm.evaluate(ts, s).economy!.surplus;
+		const all = sur(p.turbines);
+		for (const t of p.turbines) expect(sur(p.turbines.filter((u) => u !== t))).toBeLessThanOrEqual(all + 1e-6);
+	}, 60000);
 });
 
 describe('Windkarte', () => {

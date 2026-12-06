@@ -14,7 +14,7 @@ const SH = shapes(area);
 describe('Startbelegung: Raster je Fläche', () => {
 	it('Gitternachbarn halten die Abstandsform (Windrose und Ellipse)', () => {
 		for (const rule of ['rose', 'ellipse'] as const) {
-			const s = { ...BASE, spacingRule: rule, minMarginal: 0, objective: 'anzahl' as const };
+			const s = { ...BASE, spacingRule: rule, objective: 'anzahl' as const };
 			const wm = WindModel.forTest(area, SH.kompakt_10km2, 7.8, 2.0, 200, ROSE);
 			const dirs = (wm as unknown as { dirs: (s: WindSettings) => never }).dirs(s);
 			let k = 0;
@@ -35,7 +35,7 @@ describe('Startbelegung: Raster je Fläche', () => {
 		for (const [k, nDefault, nPack] of want) {
 			const wm = WindModel.forTest(area, SH[k], 7.8, 2.0, 200, ROSE);
 			expect((await run(wm, BASE, 2500)).turbines.length, k).toBeGreaterThanOrEqual(nDefault);
-			const pack = await run(wm, { ...BASE, objective: 'anzahl', minMarginal: 0, method: 'starts' }, 1500);
+			const pack = await run(wm, { ...BASE, objective: 'anzahl', method: 'starts' }, 1500);
 			expect(pack.turbines.length, `${k} Packung`).toBeGreaterThanOrEqual(nPack);
 		}
 	}, 60000);
@@ -52,5 +52,27 @@ describe('Startbelegung: Raster je Fläche', () => {
 			}).length;
 			expect(n, `Fläche bei ${cx},${cy}`).toBeGreaterThan(0);
 		}
+	}, 30000);
+});
+
+describe('Keine feste Grenzertrag-Regel (rein wirtschaftlich)', () => {
+	// Vorher (Mindest-Grenzertrag 80 %, lineare Überlagerung, 3 s, Startwerte 1/2):
+	// kompakt 17/18 Anlagen, Überschuss 6,53/6,87, nur 22–24 % mehr als 1 D vom Rand
+	it('kompakte Fläche: mehr Innenanlagen und mindestens so viel Überschuss wie vorher', async () => {
+		const sel = SH.kompakt_10km2;
+		const wm = WindModel.forTest(area, sel, 7.8, 2.0, 200, ROSE);
+		const s = { ...BASE, superposition: 'linear' as const };
+		const p = await run(wm, s, 3000);
+		const ev = wm.evaluate(p.turbines, s);
+		const { edtSquared } = await import('../core/edt');
+		const not = sel.map((v) => (v ? 0 : 1));
+		const d2 = edtSquared(not, area.w, area.h);
+		const inner = p.turbines.filter((t) => {
+			const [c, r] = area.toWin(t.x, t.y);
+			return Math.sqrt(d2[Math.floor(r) * area.w + Math.floor(c)]) * 25 >= 175;
+		}).length;
+		expect(p.turbines.length).toBeGreaterThan(18);
+		expect(inner).toBeGreaterThan(5);
+		expect(ev.economy!.surplus).toBeGreaterThanOrEqual(6.87);
 	}, 30000);
 });

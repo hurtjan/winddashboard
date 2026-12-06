@@ -12,7 +12,8 @@
  * Richtung, d. h. sie sehen dasselbe Wetter.
  *
  * Nachlauf: siehe wake.ts; Ct der oberen Anlage bei ihrer ungestörten
- * Geschwindigkeit; mehrere Nachläufe linear summiert (gekappt bei 1).
+ * Geschwindigkeit; mehrere Nachläufe als Quadratsumme überlagert (Vorgabe
+ * seit 12/2026, wie PyWake SquaredSum), wahlweise linear (gekappt bei 1).
  * Höhenversatz: Abstand zur Nachlaufachse enthält die
  * Differenz der Nabenhöhen über Meer.
  *
@@ -937,17 +938,6 @@ export class WindModel {
 		return net;
 	}
 
-	/**
-	 * Mindest-Grenzertrag für die gerade hinzugefügte Anlage i: Zuwachs des
-	 * eigenen Nettoertrags (= ihr Netto minus der Verlust, den sie den übrigen
-	 * eigenen Anlagen zufügt) ≥ minMarginal · ihr freier Bruttoertrag.
-	 */
-	private marginalOk(L: Layout, i: number, before: number, s: WindSettings): boolean {
-		const mm = s.minMarginal ?? 0.8;
-		if (!(mm > 0)) return true;
-		return this.ownNet(L) - before >= mm * L.energy(i)[0];
-	}
-
 	/** Grenzertrag je eigener Anlage (Anteil des freien Bruttoertrags), in Reihenfolge der Eingabe. */
 	marginalShares(turbines: Turbine[], s: WindSettings): number[] {
 		const L = this.newLayout(s);
@@ -960,7 +950,7 @@ export class WindModel {
 		return out;
 	}
 
-	/** Grenzertrag der Anlage i relativ zu ihrem freien Bruttoertrag. */
+	/** Grenzertrag der Anlage i relativ zu ihrem freien Bruttoertrag (nur Anzeige/Tests, keine Regel mehr). */
 	marginalShare(L: Layout, i: number): number {
 		const t = L.t[i];
 		const gross = L.energy(i)[0];
@@ -972,24 +962,27 @@ export class WindModel {
 	}
 
 	/**
-	 * Abschluss: solange die verschiebbare eigene Anlage mit dem kleinsten
-	 * Grenzertrag unter der Schwelle liegt, diese entfernen.
+	 * Abschluss, rein wirtschaftlich (keine feste Grenzertrag-Regel mehr):
+	 * solange es eine verschiebbare eigene Anlage gibt, deren Wegfall das Ziel
+	 * erhöht, die mit dem größten Gewinn entfernen.
 	 */
-	private prune(L: Layout, s: WindSettings) {
-		const mm = s.minMarginal ?? 0.8;
-		if (!(mm > 0)) return;
+	prune(L: Layout, s: WindSettings) {
 		for (;;) {
-			let worst = -1, wv = Infinity;
+			const base = this.objective(L, s);
+			let best = -1, bv = base + 1e-9;
 			for (let i = 0; i < L.n; i++) {
-				if (L.t[i].existing || L.t[i].locked) continue;
-				const m = this.marginalShare(L, i);
-				if (m < wv) {
-					wv = m;
-					worst = i;
+				const t = L.t[i];
+				if (t.existing || t.locked) continue;
+				L.remove(i);
+				const v = this.objective(L, s);
+				L.insertAt(i, t);
+				if (v > bv) {
+					bv = v;
+					best = i;
 				}
 			}
-			if (worst < 0 || wv >= mm - 1e-9) return;
-			L.remove(worst);
+			if (best < 0) return;
+			L.remove(best);
 		}
 	}
 
@@ -1110,8 +1103,8 @@ export class WindModel {
 	 * Hauptwindrichtung und nach der langen Achse), mit und ohne versetzte
 	 * Reihen, 8 × 8 Verschiebungen. Behalten wird je Fläche die Lage mit den
 	 * meisten zulässigen Punkten (dann der höchsten Windsumme). Danach Fläche
-	 * für Fläche (beste zuerst) füllen; jede Anlage muss den Grenzertrag
-	 * schaffen, die Fläche als Ganzes darf das Ziel nicht senken (eine
+	 * für Fläche (beste zuerst) füllen; jede weitere Anlage darf das Ziel nicht
+	 * senken, die Fläche als Ganzes auch nicht (eine
 	 * einzelne Anlage in einer neuen Fläche zahlt allein oft die Parkkosten
 	 * nicht, mehrere zusammen schon).
 	 */
@@ -1180,9 +1173,10 @@ export class WindModel {
 			const added: number[] = [];
 			for (const [x, y] of g.pts) {
 				if (!fitsL(x, y)) continue;
-				const before = this.ownNet(L);
+				const before = this.objective(L, s);
 				const i = L.add({ id: newId(), x, y, locked: false });
-				if (!this.marginalOk(L, i, before, s)) L.remove(i);
+				// erste Anlage der Fläche trägt die Parkkosten allein: nur Folgeanlagen einzeln prüfen
+				if (!L.noiseOk() || (added.length && this.objective(L, s) < before)) L.remove(i);
 				else added.push(i);
 			}
 			// ganze Fläche wieder heraus, wenn sie das Ziel senkt (Indizes von hinten)
@@ -1195,7 +1189,7 @@ export class WindModel {
 	 * Lücken füllen: an zufälligen zulässigen Stellen, die nur an EINER
 	 * freien Nachbaranlage scheitern, diese so weit wegschieben, wie die
 	 * Abstandsform verlangt (höchstens ½ D), und die neue Anlage einsetzen.
-	 * Bleibt nur, wenn Grenzertrag und Ziel halten.
+	 * Bleibt nur, wenn das Ziel nicht sinkt (und Lärmgrenzen halten).
 	 */
 	nudgeFill(L: Layout, s: WindSettings, dirs: Dirs, cand: Int32Array, rng: () => number, newId: () => string, tries: number) {
 		if (!cand.length) return;
@@ -1224,9 +1218,8 @@ export class WindModel {
 				moved = { j, ox: q.x, oy: q.y };
 				L.move(j, nx, ny);
 			} else if (cf.length) continue;
-			const before = this.ownNet(L);
 			const i = L.add({ id: newId(), x, y, locked: false });
-			if (this.marginalOk(L, i, before, s) && this.objective(L, s) >= objBefore) continue;
+			if (L.noiseOk() && this.objective(L, s) >= objBefore) continue;
 			L.remove(i);
 			if (moved) L.move(moved.j, moved.ox, moved.oy);
 		}
@@ -1281,12 +1274,11 @@ export class WindModel {
 			return true;
 		};
 
-		// Gierig füllen: Punkte nach Wind, Abstand + Grenzertrag + Ziel prüfen
+		// Gierig füllen: Punkte nach Wind, Abstand + Lärmgrenze + Ziel prüfen
 		const tryAdd = (L: Layout, x: number, y: number, obj: { v: number }, scale = 1): boolean => {
 			if (!fits(L, x, y, -1, scale)) return false;
-			const before = this.ownNet(L);
 			const i = L.add({ id: newId(), x, y, locked: false });
-			if (!this.marginalOk(L, i, before, s)) {
+			if (!L.noiseOk()) {
 				L.remove(i);
 				return false;
 			}
@@ -1345,7 +1337,7 @@ export class WindModel {
 			(s.spacingRule ?? 'rose') === 'rose'
 				? [this.roseDist(s, dirs, dirs.mainDeg), this.roseDist(s, dirs, dirs.mainDeg + 90)]
 				: [s.spacingAlong * D, s.spacingAcross * D];
-		/** Sicherung + Abschlussprüfung Grenzertrag (gilt für jedes Verfahren). */
+		/** Sicherung + Abschluss: Anlagen entfernen, deren Wegfall das Ziel erhöht (gilt für jedes Verfahren). */
 		const finish = (ts: Turbine[]): Layout => {
 			const B = this.newLayout(s);
 			for (const t of ts) if (t.existing || t.locked || !this.siteReason(t.x, t.y, s, true)) B.add(t);
@@ -1461,7 +1453,7 @@ export class WindModel {
 			report(bestL!, 'Startbelegung', false, spread, this.logLine(`Startbelegung (${rasterTxt}, ${startNo} Starts)`, bestL!, s));
 		}
 
-		// Spätere Anlagen drücken den Grenzertrag früherer: Startbelegung schon hier prüfen
+		// Spätere Anlagen drücken den Ertrag früherer: Startbelegung schon hier prüfen
 		const startFinal = finish(bestL!.t); // eigene Kopie: das Abkühlen ändert bestL
 		if (!doAnneal) {
 			report(startFinal, 'fertig', true, spread);
@@ -1502,18 +1494,20 @@ export class WindModel {
 				if (this.siteReason(nx, ny, s, true) || !fits(L, nx, ny, i)) continue;
 				const ox = t.x, oy = t.y;
 				L.move(i, nx, ny);
+				if (!L.noiseOk()) {
+					L.move(i, ox, oy);
+					continue;
+				}
 				undo = () => L.move(i, ox, oy);
 			} else if (free.length && r < 0.72) {
 				// springen (= tauschen gegen einen neuen Standort)
 				const i = free[Math.floor(rng() * free.length)];
 				const [nx, ny] = candXY(Math.floor(rng() * cand.length));
 				if (!fits(L, nx, ny, i)) continue;
-				// wie Entfernen + Hinzufügen: der neue Standort muss den Grenzertrag schaffen
 				const old = L.t[i];
 				L.remove(i);
-				const before = this.ownNet(L);
 				const k = L.add({ ...old, x: nx, y: ny });
-				if (!this.marginalOk(L, k, before, s)) {
+				if (!L.noiseOk()) {
 					L.remove(k);
 					L.insertAt(i, old);
 					continue;
@@ -1526,9 +1520,8 @@ export class WindModel {
 				// hinzufügen
 				const [nx, ny] = candXY(Math.floor(rng() * cand.length));
 				if (!fits(L, nx, ny)) continue;
-				const before = this.ownNet(L);
 				const i = L.add({ id: newId(), x: nx, y: ny, locked: false });
-				if (!this.marginalOk(L, i, before, s)) {
+				if (!L.noiseOk()) {
 					L.remove(i);
 					continue;
 				}
@@ -1559,9 +1552,9 @@ export class WindModel {
 				for (let q = 0; q < 40; q++) {
 					const [nx, ny] = candXY(Math.floor(rng() * cand.length));
 					if (!fits(L, nx, ny)) continue;
-					const before = this.ownNet(L);
+					const before = this.objective(L, s);
 					const i = L.add({ id: newId(), x: nx, y: ny, locked: false });
-					if (!this.marginalOk(L, i, before, s)) L.remove(i);
+					if (!L.noiseOk() || this.objective(L, s) < before) L.remove(i);
 				}
 				cur = this.objective(L, s);
 				if (cur > best) {
@@ -1617,7 +1610,7 @@ class Layout {
 	shelter: number[] = [];
 	private ops = 0;
 	private wakeFn: (x: number, r2: number, ct: number) => number;
-	/** Lineare Überlagerung (Vorgabe), sonst Quadratsumme */
+	/** Lineare Überlagerung (Option), sonst Quadratsumme (Vorgabe) */
 	private lin: boolean;
 
 	constructor(
@@ -1626,7 +1619,7 @@ class Layout {
 		private dirs: Dirs
 	) {
 		const ti = s.ti;
-		this.lin = s.superposition !== 'quadratisch';
+		this.lin = s.superposition === 'linear';
 		this.wakeFn = s.wake === 'jensen' ? (x, r2, ct) => jensenDeficit(x, r2, D, ct) : (x, r2, ct) => gaussDeficit(x, r2, D, ct, ti);
 	}
 
@@ -1751,6 +1744,11 @@ class Layout {
 
 	drift() {
 		return this.ops;
+	}
+
+	/** Lärmgrenzen eingehalten (immer wahr ohne Grenzen) */
+	noiseOk(): boolean {
+		return true;
 	}
 
 	/** Alle Defizite neu (gegen Rundungsfehler der Subtraktion). */

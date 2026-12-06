@@ -54,13 +54,6 @@ export interface WindSettings {
 	search: [number, number][][][];
 	objective: Objective;
 	economy: Economy | null;
-	/**
-	 * Mindest-Grenzertrag: eine Anlage darf nur dazukommen, wenn ihr Beitrag
-	 * (eigener Nettoertrag minus Verlust, den sie bei den übrigen eigenen
-	 * Anlagen verursacht) mindestens diesen Anteil ihres freien Bruttoertrags
-	 * erreicht (0 = aus).
-	 */
-	minMarginal: number;
 	/** Bestandsanlagen berücksichtigen (Abstand und Nachlauf): alle oder keine; Vorgabe alle */
 	existingMode?: 'alle' | 'keine';
 	/** Einzeln ignorierte Bestandsanlagen, Schlüssel existingKey(x, y) */
@@ -73,7 +66,10 @@ export interface WindSettings {
 	costObjective?: 'quote' | 'ueberschuss';
 	/** Verfahren; Vorgabe 'starts_abkuehlen' */
 	method?: Method;
-	/** Überlagerung mehrerer Nachläufe; Vorgabe linear (PyWake LinearSum) */
+	/**
+	 * Überlagerung mehrerer Nachläufe; Vorgabe (seit 12/2026, auch wenn das Feld
+	 * fehlt) quadratisch (PyWake SquaredSum), linear (LinearSum) als Option
+	 */
 	superposition?: 'linear' | 'quadratisch';
 	/**
 	 * Abstandsform; Vorgabe „rose“: d(φ) = min + (max − min) · w(φ) aus der Windrose

@@ -620,7 +620,11 @@
 		st.edits = s.edits;
 		st.params = s.params;
 		st.turbines = s.turbines ?? [];
-		if (s.wind) st.wind = { ...st.wind, ...s.wind };
+		if (s.wind) {
+			// „minMarginal“ (Mindest-Grenzertrag) aus alten Dateien wirkt nicht mehr
+			const { minMarginal: _mm, ...w } = s.wind as typeof s.wind & { minMarginal?: number };
+			st.wind = { ...st.wind, ...w };
+		}
 		await confirmArea(s.area);
 		// Auswahl über Punkte wiederherstellen, sobald im neuen Gebiet gerechnet ist.
 		// Nur Ergebnisse von Aufträgen nach dem Laden zählen: War das Labor schon

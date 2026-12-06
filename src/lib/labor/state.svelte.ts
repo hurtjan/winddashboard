@@ -44,7 +44,7 @@ export function defaultWindSettings(): WindSettings {
 		search: [],
 		objective: 'kostendeckung',
 		economy: { minFlh: 2050, fixShare: 1.5, parkDistM: 1500 },
-		minMarginal: 0.8,
+		superposition: 'quadratisch',
 		costObjective: 'ueberschuss',
 		method: 'starts_abkuehlen',
 		existingMode: 'alle',

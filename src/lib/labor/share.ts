@@ -201,8 +201,7 @@ const WIND_NUM: Record<string, [number, number]> = {
 	windThreshold: [0, 1],
 	roseRotate: [-360, 360],
 	roseSharpen: [0.05, 20],
-	terrainStrength: [0, 1],
-	minMarginal: [0, 1]
+	terrainStrength: [0, 1]
 };
 const WIND_ENUM: Record<string, readonly string[]> = {
 	wake: ['gauss', 'jensen'],
@@ -314,7 +313,8 @@ export function expand(o: unknown, pixelM: number, maxKm2 = MAX_AREA_KM2): Share
 					wind.economy = { minFlh: num(v.minFlh, 0, 9000), fixShare: num(v.fixShare, 0, 100), parkDistM: num(v.parkDistM, 0, 100000) };
 				}
 			}
-			// unbekannte Schlüssel: ignorieren (neuere Version)
+			// unbekannte Schlüssel: ignorieren (neuere Version); „minMarginal“
+			// (Mindest-Grenzertrag, bis 12/2026) gibt es nicht mehr und fällt hierunter
 		}
 	}
 	if (o.wb !== undefined) wind.blocked = arr(o.wb, LIMITS.polys, 'Ausschlüsse').map((p) => readPoly(p, budget));
